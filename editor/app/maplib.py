@@ -200,6 +200,12 @@ def _einstellungen(params, gelernt: bool):
         })
     for k, v in werte.items():
         gen.set(k, v)
+    # Anordnung der Startpunkte: erst ab OP2MappingLib 0.4 (aeltere kennen den Schluessel
+    # nicht und legen sie wie bisher). Spawn layout needs 0.4; older libraries keep the old picking.
+    try:
+        gen.set("spawn_layout", int(getattr(params, "spawn_layout", 0)))
+    except KeyError:
+        pass
     gen.set("seed", int(params.seed) & 0xFFFFFFFFFFFFFFFF)
     gen.set_mix({k: float(v) for k, v in params.mix.items() if v > 0} or {"mud": 1.0})
     if not gelernt:

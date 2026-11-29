@@ -30,7 +30,8 @@ import mapgen
 # Dateikopf, deshalb keine freien Werte.
 # Selectable map sizes -- the width is stored as a power of two in the file
 # header, hence no free values.
-SIZES = [(64, 64), (128, 64), (128, 128), (256, 128), (256, 256), (512, 256)]
+# Outpost 2 laedt hoechstens 1024 x 512. Outpost 2 loads at most 1024 x 512.
+SIZES = [(64, 64), (128, 64), (128, 128), (256, 128), (256, 256), (512, 256), (512, 512), (1024, 512)]
 
 TEMPLATE_KEYS = ["plains", "canyon", "desert", "islands", "ice", "newterra", "netz"]
 # "veg" = bewachsener Fels -- OP2 kennt kein Grasland, aber diese Kacheln
@@ -277,6 +278,14 @@ class NewMapPanel(QWidget):
         self.spawns.setRange(0, 8)
         self.spawns.setValue(2)
         form.addRow(tr("newmap.lbl_spawns"), self.spawns)
+        # Anordnung der Startpunkte (OP2MappingLib spawn_layout): verteilt (weg vom Rand,
+        # gleiche Umgebung), Ring um die Mitte, wie bisher.
+        # Spawn layout: spread (away from the edge, equal surroundings), ring, classic.
+        self.spawn_layout = QComboBox()
+        for key, wert in (("verteilt", 0), ("ring", 1), ("klassisch", 2)):
+            self.spawn_layout.addItem(tr(f"newmap.spawn_layout_{key}"), wert)
+        self.spawn_layout.setToolTip(tr("newmap.spawn_layout_hint"))
+        form.addRow(tr("newmap.lbl_spawn_layout"), self.spawn_layout)
 
         self.volcanoes = QSpinBox()
         self.volcanoes.setRange(0, 4)
@@ -374,7 +383,7 @@ class NewMapPanel(QWidget):
         # Ein laufender Thread darf das Programmende nicht ueberleben.
         # A running thread must not outlive the program.
         QApplication.instance().aboutToQuit.connect(self.beenden)
-        for widget in (self.size_combo, self.symmetry):
+        for widget in (self.size_combo, self.symmetry, self.spawn_layout):
             widget.currentIndexChanged.connect(self._schedule)
         for widget in (self.seed, self.spawns, self.volcanoes):
             widget.valueChanged.connect(self._schedule)
@@ -553,6 +562,7 @@ class NewMapPanel(QWidget):
             roughness=self.roughness.value() / 100.0,
             symmetry=self.symmetry.currentData() or mapgen.SYM_NONE,
             spawns=self.spawns.value(),
+            spawn_layout=self.spawn_layout.currentData() or 0,
             cliffs=self.cliffs.value() / 100.0,
             min_biome=self.min_biome.value() / 1000.0,
             biom_ruhe=self.biom_ruhe.value() / 100.0,

@@ -111,6 +111,7 @@ class MapGenParams:
     symmetry: str = SYM_NONE
     spawns: int = 0                  # feste Startpunkte (0 = keine)
     spawn_clearance: int = 6         # freier Radius je Startpunkt in Kacheln
+    spawn_layout: int = 0            # 0 verteilt, 1 Ring, 2 wie bisher (OP2MappingLib spawn_layout)
     cliffs: float = 0.0              # Flaechenanteil Hochflaechen (0 = keine)
     ramps: int = 2                   # Auffahrten je Karte (Luecken im Kantenring)
     volcanoes: int = 0               # Vulkane (jeder mit lavaPossible-Zone)
