@@ -1,7 +1,10 @@
 # Windows-EXE lokal bauen (Forgejo Actions, Runner ct104-werkstatt in CT 104,
 # Host-Modus als editor): dieselbe ZIP wie der GitHub-Release-Workflow
 # (.github/workflows/release.yml), aber mit PyInstaller unter Wine.
-#  - op2-ki auf dem neuesten Release-Tag (fertig/op2ki.dll wie bei GitHub)
+#  - op2-ki: bei Tags das neueste Release (fertig/op2ki.dll wie bei GitHub);
+#    lokal-main und Probelaeufe nehmen Forgejo op2-ki main und bauen
+#    op2ki.dll im Job (cargo, i686-pc-windows-msvc wie die op2-ki-CI),
+#    Herkunft in op2ki-version.txt in der ZIP (editor#16)
 #  - op2maplib.dll x64 per clang-cl aus den Quellen des Submoduls
 #    (GitHub: MSVC x64), C++-Tests unter Wine
 #  - Windows-Python 3.11 + PySide6/numpy/Pillow/PyInstaller im eigenen
@@ -35,13 +38,43 @@ jobs:
         with:
           submodules: recursive
 
-      - name: op2-ki auf das neueste Release (Tag v*)
+      # Tag v*: op2-ki auf das neueste Release, fertig/op2ki.dll aus dem Tag
+      # (wie GitHub). Sonst (lokal-main, Probelaeufe): aktueller Stand von
+      # Forgejo op2-ki main, op2ki.dll hier gebaut -- der letzte Tag kennt
+      # z.B. basis= und die neuen Meldungen noch nicht (editor#16).
+      # sim/Cargo.toml im Workspace erwartet ../../fremd/op2-rs (nur lesend).
+      # Tag v*: latest op2-ki release with its prebuilt DLL. Otherwise: Forgejo
+      # op2-ki main, DLL built here. Origin goes to op2ki-version.txt.
+      - name: op2-ki (Release-Tag bzw. Forgejo main) + op2ki.dll
+        env:
+          OP2KI_FORGEJO: forgejo:werkstatt/op2-ki.git
         run: |
-          git -C op2-ki fetch --force --tags origin
-          t=$(git -C op2-ki tag -l "v*" --sort=-v:refname | head -n 1)
-          test -n "$t"
-          git -C op2-ki checkout --quiet "$t"
-          echo "op2-ki $t"
+          case "$GITHUB_REF" in
+            refs/tags/v*)
+              git -C op2-ki fetch --force --tags origin
+              t=$(git -C op2-ki tag -l "v*" --sort=-v:refname | head -n 1)
+              test -n "$t"
+              git -C op2-ki checkout --quiet "$t"
+              quelle="op2-ki-Release $t (fertig/op2ki.dll aus dem Tag)" ;;
+            *)
+              git -C op2-ki fetch --quiet "$OP2KI_FORGEJO" main
+              git -C op2-ki checkout --quiet --detach FETCH_HEAD
+              ln -sfn "$HOME/fremd" fremd
+              ziel="$HOME/ci-cache-editor/target-op2ki"
+              # .cargo/config.toml von op2-ki (lld-link, xwin) gilt nur mit cwd dort
+              ( cd op2-ki && PATH="$HOME/.cargo/bin:$PATH" nice cargo build --release \
+                  -p op2ki-dll --target i686-pc-windows-msvc --target-dir "$ziel" )
+              mkdir -p op2-ki/fertig
+              cp "$ziel/i686-pc-windows-msvc/release/op2ki.dll" op2-ki/fertig/op2ki.dll
+              quelle="op2-ki Forgejo main, op2ki.dll im Lauf gebaut (i686-pc-windows-msvc)" ;;
+          esac
+          test -f op2-ki/fertig/op2ki.dll
+          {
+            echo "$quelle"
+            git -C op2-ki log -1 --format='commit %H%ndatum %cI%nbetreff %s'
+            echo "sha256 $(sha256sum op2-ki/fertig/op2ki.dll | cut -d' ' -f1)  op2ki.dll"
+          } > op2ki-version.txt
+          cat op2ki-version.txt
 
       - name: Name und Version
         run: |
@@ -86,6 +119,7 @@ jobs:
       # der Wurzel der ZIP. / Like Compress-Archive: folder contents at the root.
       - name: Zip und Pruefsummen
         run: |
+          cp op2ki-version.txt dist/OP2MissionBuilder/op2ki-version.txt
           python3 -I - "$ZIP" dist/OP2MissionBuilder <<'EOF'
           import sys, zipfile, pathlib
           ziel, ordner = sys.argv[1], pathlib.Path(sys.argv[2])
@@ -113,6 +147,10 @@ jobs:
           else
             export MUSTER="Choose the Outpost 2 folder"
           fi
+          # ZIP muss genau die op2ki.dll aus dem op2-ki-Schritt enthalten
+          # ZIP must carry exactly the op2ki.dll from the op2-ki step
+          cmp "$probe/_internal/op2-ki/fertig/op2ki.dll" op2-ki/fertig/op2ki.dll
+          cmp "$probe/op2ki-version.txt" op2ki-version.txt
           bash .forgejo/wine-exe-test.sh "$probe/OP2MissionBuilder.exe" "$PWD/exe-start.xwd"
 
       - name: ZIP als Artefakt
@@ -123,6 +161,7 @@ jobs:
             ${{ env.ZIP }}
             dist/op2maplib.dll
             dist/SHA256SUMS.txt
+            op2ki-version.txt
 
       - name: Forgejo-Release
         if: env.ART == 'main' || env.ART == 'tag'
@@ -146,7 +185,8 @@ jobs:
           - Outpost 2 (OPU 1.4.1 empfohlen)
 
           op2maplib.dll: clang-cl x64 aus den Quellen von OP2MappingLib (GitHub-Release: MSVC).
-          op2ki.dll kommt fertig aus dem neuesten op2-ki-Release. Pruefsummen in SHA256SUMS.txt.
+          op2ki.dll: $(head -n 1 op2ki-version.txt), Commit $(sed -n 's/^commit //p' op2ki-version.txt | cut -c1-7) (op2ki-version.txt in der ZIP).
+          Pruefsummen in SHA256SUMS.txt.
           EOF
           if [ "$ART" = main ]; then
             extra="--vorab --ersetzen"
@@ -157,7 +197,7 @@ jobs:
           fi
           python3 -I .forgejo/forgejo_release.py --tag "$NAME" --ziel "$GITHUB_SHA" \
             --titel "$titel" --text-datei release-text.md $extra \
-            "$ZIP" dist/op2maplib.dll dist/SHA256SUMS.txt
+            "$ZIP" dist/op2maplib.dll dist/SHA256SUMS.txt op2ki-version.txt
 
       - name: Wine beenden
         if: always()
