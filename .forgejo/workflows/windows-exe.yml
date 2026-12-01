@@ -54,7 +54,7 @@ jobs:
             refs/heads/main)
               name="lokal-main"; v="$alt-lokal.$kurz"; art=main ;;
             *)
-              zweig=$(echo "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')
+              zweig=$(printf %s "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')
               name="lokal-$zweig"; v="$alt-lokal.$kurz"; art=probe ;;
           esac
           sed -i "s/^VERSION = .*/VERSION = \"$v\"/" editor/app/version.py
