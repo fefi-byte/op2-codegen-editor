@@ -1,9 +1,9 @@
 # Windows-EXE lokal bauen (Forgejo Actions, Runner ct104-werkstatt in CT 104,
 # Host-Modus als editor): dieselbe ZIP wie der GitHub-Release-Workflow
 # (.github/workflows/release.yml), aber mit PyInstaller unter Wine.
-#  - op2-ki: bei Tags das neueste Release (fertig/op2ki.dll wie bei GitHub);
-#    lokal-main und Probelaeufe nehmen Forgejo op2-ki main und bauen
-#    op2ki.dll im Job (cargo, i686-pc-windows-msvc wie die op2-ki-CI),
+#  - op2-ki auf dem neuesten Release-Tag; bei Tags fertig/op2ki.dll wie bei
+#    GitHub, bei lokal-main und Probelaeufen op2ki.dll im Job aus Forgejo
+#    op2-ki main gebaut (cargo, i686-pc-windows-msvc wie die op2-ki-CI),
 #    Herkunft in op2ki-version.txt in der ZIP (editor#16)
 #  - op2maplib.dll x64 per clang-cl aus den Quellen des Submoduls
 #    (GitHub: MSVC x64), C++-Tests unter Wine
@@ -38,42 +38,44 @@ jobs:
         with:
           submodules: recursive
 
-      # Tag v*: op2-ki auf das neueste Release, fertig/op2ki.dll aus dem Tag
-      # (wie GitHub). Sonst (lokal-main, Probelaeufe): aktueller Stand von
-      # Forgejo op2-ki main, op2ki.dll hier gebaut -- der letzte Tag kennt
-      # z.B. basis= und die neuen Meldungen noch nicht (editor#16).
+      # op2-ki-Submodul immer auf das neueste Release (Tag v*): Quellen,
+      # Missions-Header (missionen/gemeinsam), LICENSE, fertig/op2ki.dll.
+      # Tag-Lauf: so bleibt es (wie GitHub). Sonst (lokal-main, Probelaeufe):
+      # fertig/op2ki.dll wird durch eine hier gebaute DLL aus Forgejo op2-ki
+      # main ersetzt (editor#16) -- dort fehlen LICENSE und missionen/, darum
+      # nur die DLL. Achtung: Forgejo main hat den eingebauten SPIELSTAND der
+      # Release-DLL nicht. Herkunft steht in op2ki-version.txt.
       # sim/Cargo.toml im Workspace erwartet ../../fremd/op2-rs (nur lesend).
-      # Tag v*: latest op2-ki release with its prebuilt DLL. Otherwise: Forgejo
-      # op2-ki main, DLL built here. Origin goes to op2ki-version.txt.
-      - name: op2-ki (Release-Tag bzw. Forgejo main) + op2ki.dll
+      # Submodule on the latest op2-ki release; on non-tag runs only
+      # fertig/op2ki.dll is replaced by a DLL built from Forgejo op2-ki main.
+      - name: op2-ki (neuestes Release) + op2ki.dll (Release bzw. Forgejo main)
         env:
           OP2KI_FORGEJO: forgejo:werkstatt/op2-ki.git
         run: |
+          git -C op2-ki fetch --force --tags origin
+          t=$(git -C op2-ki tag -l "v*" --sort=-v:refname | head -n 1)
+          test -n "$t"
+          git -C op2-ki checkout --quiet "$t"
+          {
+            echo "op2-ki-Submodul: Release $t ($(git -C op2-ki rev-parse HEAD))"
+          } > op2ki-version.txt
           case "$GITHUB_REF" in
             refs/tags/v*)
-              git -C op2-ki fetch --force --tags origin
-              t=$(git -C op2-ki tag -l "v*" --sort=-v:refname | head -n 1)
-              test -n "$t"
-              git -C op2-ki checkout --quiet "$t"
-              quelle="op2-ki-Release $t (fertig/op2ki.dll aus dem Tag)" ;;
+              echo "op2ki.dll: fertig/op2ki.dll aus Release $t" >> op2ki-version.txt ;;
             *)
-              git -C op2-ki fetch --quiet "$OP2KI_FORGEJO" main
-              git -C op2-ki checkout --quiet --detach FETCH_HEAD
+              rm -rf op2ki-main
+              git clone --quiet --depth 1 --branch main "$OP2KI_FORGEJO" op2ki-main
               ln -sfn "$HOME/fremd" fremd
               ziel="$HOME/ci-cache-editor/target-op2ki"
               # .cargo/config.toml von op2-ki (lld-link, xwin) gilt nur mit cwd dort
-              ( cd op2-ki && PATH="$HOME/.cargo/bin:$PATH" nice cargo build --release \
+              ( cd op2ki-main && PATH="$HOME/.cargo/bin:$PATH" nice cargo build --release \
                   -p op2ki-dll --target i686-pc-windows-msvc --target-dir "$ziel" )
-              mkdir -p op2-ki/fertig
               cp "$ziel/i686-pc-windows-msvc/release/op2ki.dll" op2-ki/fertig/op2ki.dll
-              quelle="op2-ki Forgejo main, op2ki.dll im Lauf gebaut (i686-pc-windows-msvc)" ;;
+              git -C op2ki-main log -1 \
+                --format='op2ki.dll: im Lauf gebaut aus Forgejo op2-ki main %H (%cI)%nbetreff %s' \
+                >> op2ki-version.txt ;;
           esac
-          test -f op2-ki/fertig/op2ki.dll
-          {
-            echo "$quelle"
-            git -C op2-ki log -1 --format='commit %H%ndatum %cI%nbetreff %s'
-            echo "sha256 $(sha256sum op2-ki/fertig/op2ki.dll | cut -d' ' -f1)  op2ki.dll"
-          } > op2ki-version.txt
+          echo "sha256 $(sha256sum op2-ki/fertig/op2ki.dll | cut -d' ' -f1)  op2ki.dll" >> op2ki-version.txt
           cat op2ki-version.txt
 
       - name: Name und Version
@@ -185,7 +187,7 @@ jobs:
           - Outpost 2 (OPU 1.4.1 empfohlen)
 
           op2maplib.dll: clang-cl x64 aus den Quellen von OP2MappingLib (GitHub-Release: MSVC).
-          op2ki.dll: $(head -n 1 op2ki-version.txt), Commit $(sed -n 's/^commit //p' op2ki-version.txt | cut -c1-7) (op2ki-version.txt in der ZIP).
+          $(grep '^op2ki.dll:' op2ki-version.txt) -- Details in op2ki-version.txt.
           Pruefsummen in SHA256SUMS.txt.
           EOF
           if [ "$ART" = main ]; then
