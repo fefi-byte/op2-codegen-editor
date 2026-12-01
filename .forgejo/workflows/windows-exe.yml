@@ -1,0 +1,165 @@
+# Windows-EXE lokal bauen (Forgejo Actions, Runner ct104-werkstatt in CT 104,
+# Host-Modus als editor): dieselbe ZIP wie der GitHub-Release-Workflow
+# (.github/workflows/release.yml), aber mit PyInstaller unter Wine.
+#  - op2-ki auf dem neuesten Release-Tag (fertig/op2ki.dll wie bei GitHub)
+#  - op2maplib.dll x64 per clang-cl aus den Quellen des Submoduls
+#    (GitHub: MSVC x64), C++-Tests unter Wine
+#  - Windows-Python 3.11 + PySide6/numpy/Pillow/PyInstaller im eigenen
+#    Wine-Prefix (~/ci-cache-editor/wine, .forgejo/wine-umgebung.sh)
+#  - ZIP + SHA256SUMS, Starttest der EXE unter Wine (Xvfb)
+# Ausloeser / triggers:
+#  - Push auf main -> Vorab-Release "lokal-main" (wird jedes Mal ersetzt)
+#  - Tag v*        -> Release mit dem Tag
+#  - workflow_dispatch -> auf main wie Push; auf anderen Zweigen nur Bau,
+#    Test und Artefakt (kein Release, kein Tag)
+#
+# Build the Windows EXE locally: same ZIP as the GitHub release workflow,
+# but PyInstaller runs under Wine. Push to main -> rolling prerelease
+# "lokal-main"; tag v* -> release for that tag; manual runs on other branches
+# only build, test and upload an artifact.
+name: Windows-EXE
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  windows-exe:
+    runs-on: linux-host
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: op2-ki auf das neueste Release (Tag v*)
+        run: |
+          git -C op2-ki fetch --force --tags origin
+          t=$(git -C op2-ki tag -l "v*" --sort=-v:refname | head -n 1)
+          test -n "$t"
+          git -C op2-ki checkout --quiet "$t"
+          echo "op2-ki $t"
+
+      - name: Name und Version
+        run: |
+          echo "CI_CACHE=$HOME/ci-cache-editor" >> "$GITHUB_ENV"
+          kurz=$(git rev-parse --short=7 HEAD)
+          alt=$(sed -n 's/^VERSION = "\(.*\)"/\1/p' editor/app/version.py)
+          case "$GITHUB_REF" in
+            refs/tags/v*)
+              name="$GITHUB_REF_NAME"; v="${GITHUB_REF_NAME#v}"; art=tag ;;
+            refs/heads/main)
+              name="lokal-main"; v="$alt-lokal.$kurz"; art=main ;;
+            *)
+              zweig=$(echo "$GITHUB_REF_NAME" | tr -c 'A-Za-z0-9._-' '-')
+              name="lokal-$zweig"; v="$alt-lokal.$kurz"; art=probe ;;
+          esac
+          sed -i "s/^VERSION = .*/VERSION = \"$v\"/" editor/app/version.py
+          cat editor/app/version.py
+          echo "NAME=$name" >> "$GITHUB_ENV"
+          echo "ART=$art" >> "$GITHUB_ENV"
+          echo "ZIP=dist/OP2MissionBuilder_$name.zip" >> "$GITHUB_ENV"
+
+      - name: Wine-Umgebung (Cache)
+        run: bash .forgejo/wine-umgebung.sh
+
+      # Gleiche Architektur wie die GitHub-ZIP (x64, 64-bit-Python); Pfad
+      # bin/Release/ wie bei MSVC, den erwartet op2editor.spec.
+      # Same architecture as the GitHub ZIP; bin/Release/ as op2editor.spec expects.
+      - name: op2maplib aus den Quellen bauen (clang-cl x64) + Tests unter Wine
+        run: |
+          nice cmake -S OP2MappingLib -B build-op2maplib -G "Ninja Multi-Config" \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/.forgejo/clang-cl.cmake" -DOML_ARCH=x64
+          nice cmake --build build-op2maplib --config Release
+          "$WINE" build-op2maplib/bin/Release/op2maplib_tests.exe OP2MappingLib/profiles/op2.json
+          sha256sum build-op2maplib/bin/Release/op2maplib.dll
+
+      - name: EXE bauen (PyInstaller unter Wine)
+        run: |
+          nice "$WINE" "$WINEPY" -m PyInstaller --noconfirm \
+            --workpath "Z:$PWD/build-pyi" --distpath "Z:$PWD/dist" op2editor.spec
+
+      # Wie Compress-Archive bei GitHub: Inhalt von dist/OP2MissionBuilder an
+      # der Wurzel der ZIP. / Like Compress-Archive: folder contents at the root.
+      - name: Zip und Pruefsummen
+        run: |
+          python3 -I - "$ZIP" dist/OP2MissionBuilder <<'EOF'
+          import sys, zipfile, pathlib
+          ziel, ordner = sys.argv[1], pathlib.Path(sys.argv[2])
+          with zipfile.ZipFile(ziel, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+              for p in sorted(ordner.rglob("*")):
+                  z.write(p, p.relative_to(ordner).as_posix())
+          EOF
+          cp build-op2maplib/bin/Release/op2maplib.dll dist/op2maplib.dll
+          ( cd dist && sha256sum "$(basename "$ZIP")" op2maplib.dll ) > dist/SHA256SUMS.txt
+          ( cd op2-ki/fertig && sha256sum op2ki.dll ) >> dist/SHA256SUMS.txt
+          cat dist/SHA256SUMS.txt
+          ls -l dist
+
+      # Starttest an der entpackten ZIP; config.ini mit Spielordner, sonst
+      # kaeme statt des Hauptfensters die Ordnerwahl.
+      # Smoke test on the unpacked ZIP; config.ini with the game folder,
+      # otherwise the folder chooser shows up instead of the main window.
+      - name: EXE-Starttest unter Wine
+        run: |
+          probe="$PWD/exe-probe"
+          mkdir -p "$probe"
+          python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$ZIP" "$probe"
+          if [ -d "$HOME/Outpost 2" ]; then
+            printf '[paths]\ngame_path = Z:%s\n' "$(echo "$HOME/Outpost 2" | tr / '\\')" > "$probe/config.ini"
+          else
+            export MUSTER="Choose the Outpost 2 folder"
+          fi
+          bash .forgejo/wine-exe-test.sh "$probe/OP2MissionBuilder.exe" "$PWD/exe-start.xwd"
+
+      - name: ZIP als Artefakt
+        uses: actions/upload-artifact@v3
+        with:
+          name: OP2MissionBuilder_${{ env.NAME }}
+          path: |
+            ${{ env.ZIP }}
+            dist/op2maplib.dll
+            dist/SHA256SUMS.txt
+
+      - name: Forgejo-Release
+        if: env.ART == 'main' || env.ART == 'tag'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cat > release-text.md <<EOF
+          ## OP2MissionBuilder $NAME
+
+          Lokal gebaut (Forgejo-Runner, PyInstaller unter Wine) aus Commit $GITHUB_SHA.
+          Built locally (Forgejo runner, PyInstaller under Wine).
+
+          ### Installation (Windows)
+          1. ZIP entpacken
+          2. \`OP2MissionBuilder.exe\` starten
+          3. In der erzeugten \`config.ini\` den \`game_path\` auf dein Outpost 2 Verzeichnis setzen
+
+          ### Voraussetzungen
+          - Windows 10/11 (64-bit)
+          - Visual Studio Build Tools mit C++ (für den Missions-Build)
+          - Outpost 2 (OPU 1.4.1 empfohlen)
+
+          op2maplib.dll: clang-cl x64 aus den Quellen von OP2MappingLib (GitHub-Release: MSVC).
+          op2ki.dll kommt fertig aus dem neuesten op2-ki-Release. Pruefsummen in SHA256SUMS.txt.
+          EOF
+          if [ "$ART" = main ]; then
+            extra="--vorab --ersetzen"
+            titel="OP2MissionBuilder lokal-main ($(git rev-parse --short=7 HEAD))"
+          else
+            extra=""
+            titel="OP2MissionBuilder $NAME"
+          fi
+          python3 -I .forgejo/forgejo_release.py --tag "$NAME" --ziel "$GITHUB_SHA" \
+            --titel "$titel" --text-datei release-text.md $extra \
+            "$ZIP" dist/op2maplib.dll dist/SHA256SUMS.txt
+
+      - name: Wine beenden
+        if: always()
+        run: |
+          [ -n "${WINESERVER:-}" ] && "$WINESERVER" -k 2>/dev/null || true
