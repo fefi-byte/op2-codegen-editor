@@ -3,7 +3,8 @@
 # OP2MAPLIB_PATH, Beispielmission per clang-cl bauen (DLL als Artefakt).
 # ui_smoke laeuft nur zur Info: er stuerzt beim Beenden ab (auch auf main),
 # gezaehlt werden nur seine FAIL-Zeilen, und auch die brechen den Lauf nicht.
-# Die Windows-EXE bleibt bei GitHub (.github/workflows/release.yml).
+# Die Windows-EXE baut windows-exe.yml (PyInstaller unter Wine), die
+# GitHub-Releases weiter .github/workflows/release.yml.
 #
 # Forgejo Actions: on every push build op2maplib from the submodule, run
 # pytest with it and build an example mission via clang-cl (DLL artifact).
