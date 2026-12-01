@@ -4,6 +4,12 @@
 [submodule "op2-ki"]
 	path = op2-ki
 	url = https://github.com/fefi-byte/op2-ki.git
+# OP2MappingLib steht auf dem Zweig lokal (a1f2a1b), der nicht auf GitHub liegt.
+# Deshalb vorerst Forgejo (werkstatt/oml, ssh-Alias forgejo in CT 104 und im Runner).
+# Vor einem GitHub-Push auf den Fork umstellen: https://github.com/fefi-byte/OP2MappingLib.git
+# (und lokal dorthin pushen), sonst kann von GitHub niemand das Submodul holen.
+# OP2MappingLib follows the lokal branch, which is not on GitHub: Forgejo for now;
+# switch to the fork fefi-byte/OP2MappingLib before pushing to GitHub.
 [submodule "OP2MappingLib"]
 	path = OP2MappingLib
-	url = https://github.com/OutpostUniverse/OP2MappingLib.git
+	url = forgejo:werkstatt/oml.git

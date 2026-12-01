@@ -7,6 +7,18 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **New map:** sizes 512x512 and 1024x512 (the largest Outpost 2 loads) and a
+  choice for the start positions: *spread* (away from the edge, equal
+  surroundings; default), *ring* around the middle, or *classic*. Older
+  OP2MappingLib builds without the `spawn_layout` key keep the classic picking.
+
+### Changed
+- OP2MappingLib submodule on the `lokal` branch (a1f2a1b): spawn layouts, closing
+  cut cliff walls, learned generator in chunks (1024x512 *fast* in about 1.5 min,
+  under 1 GB). The submodule URL points to the local Forgejo for now; switch it to
+  the fork before pushing to GitHub (see `.gitmodules`).
+
 ## [0.13.0-alpha] - 2026-12-01
 
 ### Added
