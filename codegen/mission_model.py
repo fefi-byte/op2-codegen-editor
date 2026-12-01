@@ -316,7 +316,7 @@ class ActionCondition:
     resource: str = "resCommonOre"
     tech_id: int = 0
     var_name: str = ""        # fuer varCheck: Variable die geprueft wird
-    op2ki_code: int = 1       # fuer op2kiStatus: Meldung der op2-ki (op2ki::status, 1..10)
+    op2ki_code: int = 1       # fuer op2kiStatus: Meldung der op2-ki (op2ki::status: 1..12, 101..199 Phase fertig, 200+N befohlene Basis N)
     command_type: str = "Move"  # fuer loopUnitCommand: abi::CommandType-Name (z.B. "Move", "Idle")
     # Bei verschachtelten forEach-Schleifen: welche Ebene die loopUnit*-Bedingung
     # meint. "current" = die Schleife, in der diese Bedingung selbst haengt;

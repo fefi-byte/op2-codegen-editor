@@ -43,7 +43,7 @@ liegt `op2ki.dll` neben der Missions-DLL. Weitergeben musst du beide DLLs; ohne 
 KI-Spieler tut dann aber nichts (Meldung im Spiel). Die KI schreibt jede Entscheidung mit Grund nach
 `OPU\logs\<Mission>-KI.jsonl`.
 
-## Befehle aus Triggern (Drehbuch, Angriff, Verteidigung)
+## Befehle aus Triggern (Drehbuch, Angriff, Verteidigung, neue Basis)
 
 Die Aktion **op2-ki-Befehl** (Gruppe *op2-ki*) sagt der KI im laufenden Spiel, was sie tun soll:
 
@@ -52,12 +52,30 @@ Die Aktion **op2-ki-Befehl** (Gruppe *op2-ki*) sagt der KI im laufenden Spiel, w
 | *Phase* | Drehbuch: Bauliste (Gebäude, Anzahl, optional Ort auf der Karte mit Umkreis), Forschungen, Fahrzeuge. Ist ein Drehbuch aktiv, baut die KI **nichts selbstständig**. *Grundversorgung automatisch* (Standard an) lässt sie trotzdem Notfälle, Wohnraum, Kindergarten, Uni, Krankenhaus und die Kolonie-Forschung erledigen, damit die Bevölkerung lebt. *Der Reihe nach*: erst wenn ein Eintrag steht, kommt der nächste. |
 | *Angriff* | Ziel (Gegnerbasis, Basis eines Spielers, Punkt auf der Karte, schwächstes Ziel), Art (Basis angreifen, Ziel zerstören und heim, Überfall, Ort besetzen und halten), auf zwei Wegen gleichzeitig, EMP-Rakete ja/nein, Einheiten (KI wählt, die besten N, genaue Liste, alles was da ist), Rückzug bei Verlust, Wartefrist |
 | *Verteidigung* | Wache (Anzahl oder genaue Liste), Bereich auf der Karte, Waffe neuer Türme, Patrouille |
+| *Neue Basis* | Ort (Klick auf die Karte oder X/Y), optional Zweck (*KI entscheidet*, Erz, Platz, Front, Zuflucht) und eine Erz-Bake (per Klick; ohne Bake nimmt die KI alle Baken im Umkreis 8). Wie weit die Basis ausgebaut wird, entscheidet die KI – es gibt keinen Typ, keine Rolle und keine Größe. Der Befehl geht dem eigenen Gründungsplaner der KI vor; verliert die Basis ihre Kommandozentrale, baut die KI sie neu. Erzeugt `basis=x,y[,zweck][,bakeX,bakeY]`. |
 | *Drehbuch beenden* | die KI entscheidet wieder selbst |
-| *Freier Befehl* | jede Stellschraube `name=wert`, z. B. `rolle=1`, `aussenposten=10,20,4` |
+| *Freier Befehl* | jede Stellschraube `name=wert`, z. B. `rolle=1`, `basis=10,20,front` |
 
 Die Bedingung **op2-ki meldet** (in *Wenn/Dann* und als Zusatzbedingung) fragt den Stand ab: Phase N fertig, laufende
 Phase, Angriff (unterwegs, gewonnen, abgebrochen), Zahl der Angriffe, letzter Angriff auf die Basis, Satelliten,
 Gebäude, Kampffahrzeuge, Kampfwert. Damit baut man Phasen: Trigger „Phase 1 fertig“ → Aktion „Phase 2“ usw.
+
+Für neue Basen gibt es:
+
+| Meldung | Wert |
+|---|---|
+| befohlene Basen, die stehen | Anzahl (verlorene zählen nicht; Code 10) |
+| stehende Basen (mit Startbasis) | Anzahl aller stehenden Basen der KI (Code 11) |
+| Befehle „Neue Basis“ | Anzahl der erteilten Befehle (Code 12) |
+| befohlene Basis N | 0 kein Befehl, 1 unterwegs, 2 steht, 3 verloren, 4 verworfen (N = Reihenfolge der Befehle, ab 1; Code 200+N) |
+
+Beispiel: Trigger „befohlene Basis 1 = 2“ (steht) → Aktion „Phase 3“.
+
+**Alte Missionen:** Ein freier Befehl `aussenposten=x,y,größe[,bakeX,bakeY]` gilt weiter; die op2-ki liest ihn als
+neue Basis an diesem Ort mit Zweck Erz, die Größe wird ignoriert, die Bake bleibt. Öffnet man so eine Aktion, zeigt
+der Editor einen Hinweis und bietet an, sie auf die Seite *Neue Basis* umzustellen (wenn die Zeile allein in der
+Aktion steht). Die frühere Meldung 10 („selbstständige zweite Basen“) bleibt lesbar und bedeutet jetzt „befohlene
+Basen, die stehen“.
 
 Befehle überleben Speichern/Laden: der Editor legt sie in den Spielstand der Mission, nach dem Laden startet die KI neu
 und bekommt alle Befehle noch einmal.
@@ -74,6 +92,10 @@ submodule with your own checkout.
 
 The action **op2-ki command** gives orders during the game: script *phases* (build list with optional map spots,
 research, vehicles; while a script is active the AI builds nothing on its own, *basic supply* keeps the colony alive),
-*attacks* (target, kind, two routes, EMP, which units, retreat, wait limit) and *defence* (guard size or units, area,
-tower weapon, patrol). The condition **op2-ki reports** reads back phase/attack state and counts. Orders survive
-save/load.
+*attacks* (target, kind, two routes, EMP, which units, retreat, wait limit), *defence* (guard size or units, area,
+tower weapon, patrol) and *new base* (spot, optional purpose ore/space/front/refuge and ore beacon; the AI decides how
+far to build it up; emits `basis=x,y[,purpose][,beaconX,beaconY]`). The condition **op2-ki reports** reads back
+phase/attack state and counts, plus standing ordered bases (10), all standing bases (11), number of base orders (12)
+and the state of ordered base N (200+N: 0 none, 1 under way, 2 standing, 3 lost, 4 discarded). An old free command
+`aussenposten=x,y,size` still works (read as a new base with purpose ore, size ignored); the editor offers to convert
+it. Orders survive save/load.

@@ -386,7 +386,20 @@ ACTION_KINDS = {
 }
 
 # Meldungen der op2-ki (op2ki::status): Code -> i18n-Schluessel unter [op2ki_status]
-OP2KI_STATUS_CODES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+# 10 = befohlene Basen, die stehen; 11 = stehende Basen inkl. Startbasis; 12 = Zahl der Befehle "Neue Basis";
+# 200+N = Zustand der befohlenen Basis N (0 kein Befehl, 1 unterwegs, 2 steht, 3 verloren, 4 verworfen).
+OP2KI_BASIS_MAX = 9
+OP2KI_STATUS_CODES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] + [200 + n for n in range(1, OP2KI_BASIS_MAX + 1)]
+
+
+def op2ki_status_text(code: int) -> str:
+    """Anzeigetext einer op2-ki-Meldung / Display text of an op2-ki status code."""
+    code = int(code)
+    if 200 < code < 300:
+        return i18n.tr("op2ki_status.basis_n", n=code - 200)
+    if 100 < code < 200:
+        return i18n.tr("op2ki_status.phase_n", n=code - 100)
+    return i18n.tr(f"op2ki_status.{code}")
 
 # Gruppierung des "+ Aktion"-Menues (Untermenue -> Aktions-Kinds).
 # "noop" und "defendArea" werden bewusst NICHT mehr angeboten (Platzhalter
