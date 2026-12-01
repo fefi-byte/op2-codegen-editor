@@ -7,6 +7,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.0-alpha] - 2026-12-01
+
 ### Added
 - **Help → About** dialog with banner, version, licence and link to the
   repository; the release workflow writes the version from the tag
