@@ -633,6 +633,11 @@ class NewMapPanel(QWidget):
             return
         params = self.params()
         sk = self._skizze[1] if self._skizze and self._skizze[0] == params else None
+        if sk is None and not maplib.skizze_vorab(params):
+            # Grosse Karte: keine eigene Vorschau-Skizze (maplib.VORSCHAU_MAX_ZELLEN);
+            # die alte Vorschau gehoert zu einer anderen Karte.
+            # Large map: no preview sketch; the old preview belongs to another map.
+            self.netz_bild.clear()
         worker = NetzWorker(params, stufe, sk, self.netz_threads.value())
         worker.skizze_fertig.connect(self._netz_skizze)
         worker.fortschritt.connect(self.netz_balken.setValue)
@@ -676,8 +681,15 @@ class NewMapPanel(QWidget):
         if worker is not self._worker or self._nochmal is not None:
             return
         self._result = gen
-        self._window.apply_generated_map(gen, worker.params)
+        prot = worker.protokoll
+        if prot is None:
+            self._window.apply_generated_map(gen, worker.params)
+        else:
+            with prot.schritt("Uebernehmen (Karte, Ansicht)"):
+                self._window.apply_generated_map(gen, worker.params)
         self.stats.setText(self._summary(gen))
+        if prot is not None:
+            prot.abschluss()
 
     def _netz_ende(self):
         worker, self._worker = self._worker, None

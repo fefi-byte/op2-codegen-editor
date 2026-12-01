@@ -12,8 +12,21 @@ and the project follows [Semantic Versioning](https://semver.org/).
   choice for the start positions: *spread* (away from the edge, equal
   surroundings; default), *ring* around the middle, or *classic*. Older
   OP2MappingLib builds without the `spawn_layout` key keep the classic picking.
+- **New map, learned generator:** every computation appends a timing table to
+  `logs/neue_karte.log` (next to `config.ini`/the EXE): machine, library path and
+  version, threads, the editor's steps and the library's stage table
+  (`OM_MAPGEN_TIMES`, on by default; `0` switches it off). On Windows the
+  library's table is buffered by its C runtime and appears when the editor is closed.
+- **Windows:** while computing, power throttling ("efficiency mode") is switched
+  off for the editor process and an idle/below-normal priority class raised to
+  normal; both are restored afterwards.
 
 ### Changed
+- **New map, learned generator:** default compute threads are all logical
+  processors but one (was half, at most 8); the map does not depend on the count.
+  Maps larger than 256x256 skip the separate preview sketch: the library computes
+  the sketch again when generating, so the preview cost about a fifth of the time
+  (1024x512 *fast*, 8 threads, Linux: 111 s -> 86 s).
 - OP2MappingLib submodule on the `lokal` branch (a1f2a1b): spawn layouts, closing
   cut cliff walls, learned generator in chunks (1024x512 *fast* in about 1.5 min,
   under 1 GB). The submodule URL points to the local Forgejo for now; switch it to

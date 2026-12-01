@@ -42,6 +42,7 @@ obj/
 # Project-local generated artifacts (machine-specific paths)
 editor/config.json
 config.ini
+logs/
 
 # Build artifacts inside mission folders (cmake creates `build/Release/<mission>.dll`).
 missions/*/build/

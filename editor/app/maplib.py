@@ -38,6 +38,8 @@ if str(_CODEGEN) not in sys.path:
 
 import appconfig  # noqa: E402
 
+from . import rechenzeit  # noqa: E402
+
 # Seiten der Klippenlinie im Editor -> om_cliff_side.
 # Cliff line sides in the editor -> om_cliff_side.
 SEITEN = {"links": 0, "rechts": 1, "oben": 2, "unten": 3}
@@ -68,7 +70,9 @@ def _laden():
                 binding = str(d / "bindings" / "python")
                 if binding not in sys.path:
                     sys.path.insert(0, binding)
-                import op2maplib
+                # Mit Zeittabelle, stderr der DLL ins Zeitprotokoll (rechenzeit.py).
+                # With the stage table; the DLL's stderr goes to the timing log.
+                op2maplib = rechenzeit.bibliothek_laden(lambda: __import__("op2maplib"))
                 pfad = d / "profiles" / "op2.json"
                 profil = op2maplib.Profile.from_file(pfad)
                 ergebnis = (op2maplib, profil, pfad)
@@ -82,6 +86,21 @@ def _laden():
         print(f"OP2MappingLib {ergebnis[0].version()} aktiv")
     _zustand["ergebnis"] = ergebnis
     return ergebnis
+
+
+def bibliothek_info() -> str:
+    """Version, Pfad und Stand der geladenen Bibliothek (fuers Zeitprotokoll).
+
+    Version, path and date of the loaded library (for the timing log)."""
+    if not verfuegbar():
+        return "nicht geladen"
+    import time
+    try:
+        pfad = Path(modul()._find_library())
+        stand = time.strftime("%Y-%m-%d %H:%M", time.localtime(pfad.stat().st_mtime))
+        return f"{modul().version()}, {pfad} ({pfad.stat().st_size // 1024} KB, {stand})"
+    except Exception as e:
+        return f"{modul().version()} ({type(e).__name__}: {e})"
 
 
 def verfuegbar() -> bool:
@@ -270,8 +289,12 @@ def gelernt_verfuegbar() -> bool:
 
 
 def threads_vorgabe() -> int:
-    """Rechenthreads ohne eigene Einstellung: die Haelfte der Kerne, hoechstens 8."""
-    return max(1, min(8, (os.cpu_count() or 4) // 2))
+    """Rechenthreads ohne eigene Einstellung: alle logischen Kerne bis auf einen
+    (fuer die Oberflaeche). Das Ergebnis haengt nicht von der Threadzahl ab.
+
+    Default compute threads: all logical processors but one (for the UI); the
+    result does not depend on the thread count."""
+    return max(1, rechenzeit.logische_kerne() - 1)
 
 
 class Abgebrochen(Exception):
@@ -286,7 +309,7 @@ class Skizze:
         self.wand, self.boden = wand, boden
 
 
-def _gelernt(params, qualitaet: int, threads: int, fortschritt, abbruch):
+def _gelernt(params, qualitaet: int, threads: int, fortschritt, abbruch, protokoll=None):
     m = modell()
     if m is None:
         raise RuntimeError(fehlt_text())
@@ -298,29 +321,53 @@ def _gelernt(params, qualitaet: int, threads: int, fortschritt, abbruch):
         if fortschritt is not None:
             fortschritt(float(anteil))
         return True
+    # 0 = Vorgabe des Editors (nicht die der Bibliothek: halbe Kerne, hoechstens 8).
+    # 0 = the editor's default, not the library's (half the cores, at most 8).
+    threads = int(threads) if int(threads) > 0 else threads_vorgabe()
+    notizen = protokoll.notizen if protokoll is not None else None
+    if protokoll is not None and f"Threads {threads}" not in protokoll.notizen:
+        protokoll.notiz(f"Threads {threads}")
     try:
-        return _einstellungen(params, gelernt=True).generate_learned(
-            profil(), m, qualitaet, int(threads), melde)
+        with rechenzeit.volle_leistung(notizen), rechenzeit.stderr_ins_protokoll():
+            return _einstellungen(params, gelernt=True).generate_learned(
+                profil(), m, qualitaet, threads, melde)
     except om.Op2MapLibError as e:
         if abbruch is not None and abbruch():
             raise Abgebrochen from e
         raise
 
 
-def skizze(params, threads: int = 0, abbruch=None) -> Skizze:
-    """Nur die Skizze (etwa eine Sekunde), fuer die Sofortvorschau."""
-    r = _gelernt(params, modul().LearnedQuality.SKETCH, threads, None, abbruch)
+# Bis zu dieser Kartenflaeche rechnet das Panel vorab die Skizze als Vorschau.
+# Die Bibliothek rechnet sie beim Generieren noch einmal (etwa ein Fuenftel der
+# Gesamtzeit); bei grossen Karten (1024x512: ~20 s) waere die Vorschau teurer
+# als nuetzlich.
+# Up to this map area the panel computes the sketch first as a preview. The
+# library computes it again when generating (about a fifth of the total time),
+# so for large maps the preview costs more than it helps.
+VORSCHAU_MAX_ZELLEN = 256 * 256
+
+
+def skizze_vorab(params) -> bool:
+    """Lohnt die Sofortvorschau (eigene Skizzenrechnung) fuer diese Groesse?"""
+    return params.width * params.height <= VORSCHAU_MAX_ZELLEN
+
+
+def skizze(params, threads: int = 0, abbruch=None, protokoll=None) -> Skizze:
+    """Nur die Skizze (etwa eine Sekunde bei 128x128), fuer die Sofortvorschau."""
+    r = _gelernt(params, modul().LearnedQuality.SKETCH, threads, None, abbruch, protokoll)
     form = (r.sketch_height, r.sketch_width)
     return Skizze(np.array(r.sketch_walls, np.uint8).reshape(form),
                   np.array(r.sketch_grounds, np.uint8).reshape(form))
 
 
 def generieren_gelernt(params, stufe: str = "schnell", threads: int = 0,
-                       fortschritt=None, abbruch=None):
+                       fortschritt=None, abbruch=None, protokoll=None):
     """Karte mit dem gelernten Generator -> mapgen.GeneratedMap.
-    `stufe`: "schnell" oder "gut"; `fortschritt(anteil)`, `abbruch()` -> True bricht ab."""
+    `stufe`: "schnell" oder "gut"; `fortschritt(anteil)`, `abbruch()` -> True bricht ab;
+    `protokoll`: rechenzeit.Protokoll fuer das Zeitprotokoll (oder None)."""
     q = modul().LearnedQuality
-    r = _gelernt(params, q.GOOD if stufe == "gut" else q.FAST, threads, fortschritt, abbruch)
+    r = _gelernt(params, q.GOOD if stufe == "gut" else q.FAST, threads, fortschritt, abbruch,
+                 protokoll)
     return _ergebnis(r, params)
 
 
