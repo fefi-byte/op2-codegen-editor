@@ -51,7 +51,6 @@ class EditorWindow(
         self._layers = None
         self._layers_marke = None
         self._map_item = None
-        self._map_pixmap = None
         self._map_search_folder = None
         self._nach_bau_starten = False
         self._object_dialog_open = False

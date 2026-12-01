@@ -95,23 +95,14 @@ class _NeueKarteMixin:
 
     def _rebuild_scene_from_map(self):
         """Szene nach einem Kartenwechsel neu aufbauen (Objekte bleiben)."""
-        import numpy as np
-        from render import render_array
-        arr = np.ascontiguousarray(render_array(self.map, self.res))
-        qimg = QImage(arr.data, arr.shape[1], arr.shape[0], arr.shape[1] * 3,
-                      QImage.Format_RGB888)
-        pix = QPixmap.fromImage(qimg.copy())
         self.scene.clear()
-        self._map_pixmap = pix
-        self._map_item = self.scene.addPixmap(pix)
-        self.scene.setSceneRect(QRectF(pix.rect()))
         self._tile_pixmaps = {}
         self._tilesets_cache = None
         self._terrain_overlay_item = None
         self._terrain_preview_item = None
         self._tile_index_grid = None
         self._cell_cache = None
-        self._patch_chunks = {}
+        self._karte_anzeigen()
         self._placement_preview_items = []
         self._planned_items = []
         self._lava_paint_items = []

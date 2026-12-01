@@ -33,9 +33,6 @@ class _BuildMixin:
     def load_map(self, name):
         try:
             self.map = Op2Map(self._read_map_bytes(name))
-            arr = np.ascontiguousarray(render_array(self.map, self.res))
-            qimg = QImage(arr.data, arr.shape[1], arr.shape[0], arr.shape[1] * 3, QImage.Format_RGB888)
-            pix = QPixmap.fromImage(qimg.copy())
         except Exception as e:
             QMessageBox.critical(self, tr("window.error_title"), f"{e}\n\n{traceback.format_exc()}")
             return
@@ -59,14 +56,12 @@ class _BuildMixin:
         self._lava_paint_set: set = set()
         self._lava_brush_size = 3
         self._lava_brush_cursor_item = None
-        # Handle merken: der Gelaende-Editor zeichnet einzelne Kacheln direkt
-        # in dieses Pixmap nach, statt die ganze Karte neu zu rendern.
-        # Keep the handle: the terrain editor repaints individual tiles into
-        # this pixmap instead of re-rendering the whole map.
-        self._map_pixmap = pix
-        self._map_item = self.scene.addPixmap(pix)
-        self.scene.setSceneRect(QRectF(pix.rect()))
+        # Kartenbild in Kacheln (nur Sichtbares wird gezeichnet); der
+        # Gelaende-Editor meldet geaenderte Felder an das Element.
+        # Tiled map image (only the visible part is drawn); the terrain
+        # editor reports changed cells to the item.
         self._reset_terrain_state()
+        self._karte_anzeigen()
         self.view.zoom_fit()
         self.statusBar().showMessage(tr("window.status_map_loaded", name=name, w=self.map.width, h=self.map.height))
         self._refresh_overview()

@@ -47,17 +47,9 @@ SPEED_COLORS: dict[str, tuple[int, int, int]] = {
 }
 OVERLAY_ALPHA = 75             # war 110: zu bunt, die Kacheln verschwanden
 
-# Groesse der Nachzeichen-Bloecke (in Kacheln bzw. Pixeln) und Obergrenze,
-# ab der sie in die Karte eingebacken werden.
-# Size of the repaint chunks (in tiles resp. pixels) and the limit at which
-# they get baked into the map.
 # Bis zu dieser Pinselgroesse wird waehrend des Ziehens live gerechnet.
 # Up to this brush size the tiles are computed live while dragging.
 LIVE_GRENZE = 21
-
-CHUNK_TILES = 8
-CHUNK_PX = CHUNK_TILES * TILE
-MAX_PATCH_CHUNKS = 96
 
 
 class TerrainEdit:
@@ -85,7 +77,6 @@ class _TerrainMixin:
         self._terrain_preview_item = None
         self._tile_index_grid = None      # Kartengroesse kann sich aendern
         self._cell_cache = None
-        self._patch_chunks: dict[tuple[int, int], list] = {}
         self.map_edited = False
         # Die Stempel stehen in der Karte -- nach jedem Kartenwechsel neu
         # einlesen (beim ersten Aufruf gibt es das Panel noch nicht).
@@ -624,71 +615,24 @@ class _TerrainMixin:
         self.statusBar().showMessage(
             tr("terrain.status_picked_brush", brush=tr(f"terrain.brush_{brush}")))
 
-    def _chunk_entry(self, cx: int, cy: int):
-        """Flicken-Kachelblock (cx,cy) holen oder aus der Karte herausschneiden.
+    def _karte_anzeigen(self):
+        """Kartenbild als Kachel-Element in die (leere) Szene setzen.
 
-        Get or cut out patch chunk (cx,cy) from the map."""
-        from PySide6.QtCore import QRect
-        key = (cx, cy)
-        entry = self._patch_chunks.get(key)
-        if entry is None:
-            rect = QRect(cx * CHUNK_PX, cy * CHUNK_PX, CHUNK_PX, CHUNK_PX)
-            pix = self._map_pixmap.copy(rect)
-            item = self.scene.addPixmap(pix)
-            item.setPos(cx * CHUNK_PX, cy * CHUNK_PX)
-            item.setZValue(10)          # ueber der Karte, unter allem anderen
-            entry = [pix, item]
-            self._patch_chunks[key] = entry
-        return entry
+        Put the map image into the (empty) scene as a tiled item."""
+        from .kartenbild import KartenItem
+        item = KartenItem(self.map, self._tilesets)
+        self.scene.addItem(item)
+        self._map_item = item
+        self.scene.setSceneRect(item.boundingRect())
 
     def _repaint_tiles(self, coords):
-        """Geaenderte Kacheln nachzeichnen.
+        """Geaenderte Kacheln nachzeichnen: nur ihre Bloecke werden verworfen
+        und beim naechsten Zeichnen neu aufgebaut (siehe kartenbild.py).
 
-        NICHT in das grosse Karten-Pixmap malen: ein QPainter darauf loest bei
-        8192x8192 eine 268-MB-Kopie aus (~35 ms je Stempel). Stattdessen
-        bekommen nur die betroffenen 256x256-Bloecke ein eigenes Bild-Element
-        ueber der Karte.
-
-        Repaint changed tiles. Do NOT paint into the large map pixmap: opening
-        a QPainter on it forces a 268 MB copy at 8192x8192 (~35 ms per stamp).
-        Only the affected 256x256 chunks get their own item above the map."""
-        if self._map_pixmap is None:
-            return
-        by_chunk: dict[tuple[int, int], list[tuple[int, int]]] = {}
-        for x, y in coords:
-            by_chunk.setdefault((x // CHUNK_TILES, y // CHUNK_TILES), []).append((x, y))
-        for (cx, cy), cells in by_chunk.items():
-            pix, item = self._chunk_entry(cx, cy)
-            painter = QPainter(pix)
-            for x, y in cells:
-                tile = self._tile_pixmap(self.map.tile_mapping_index(x, y))
-                if tile is not None:
-                    painter.drawPixmap(x * TILE - cx * CHUNK_PX,
-                                       y * TILE - cy * CHUNK_PX, tile)
-            painter.end()
-            item.setPixmap(pix)
-        # Zu viele Bloecke: einmalig in die Karte einbacken (ein teurer
-        # Kopiervorgang statt unbegrenzt wachsendem Speicher).
-        # Too many chunks: bake them into the map once (one expensive copy
-        # instead of unbounded memory growth).
-        if len(self._patch_chunks) > MAX_PATCH_CHUNKS:
-            self._flush_patch_chunks()
-
-    def _flush_patch_chunks(self):
-        """Alle Flicken in das Karten-Pixmap uebernehmen und Elemente loeschen."""
-        if not self._patch_chunks:
-            return
-        painter = QPainter(self._map_pixmap)
-        for (cx, cy), (pix, item) in self._patch_chunks.items():
-            painter.drawPixmap(cx * CHUNK_PX, cy * CHUNK_PX, pix)
-            try:
-                self.scene.removeItem(item)
-            except RuntimeError:
-                pass
-        painter.end()
-        self._patch_chunks.clear()
+        Repaint changed tiles: only their blocks are dropped and rebuilt on
+        the next paint (see kartenbild.py)."""
         if self._map_item is not None:
-            self._map_item.setPixmap(self._map_pixmap)
+            self._map_item.kacheln_geaendert(coords)
 
     def _repaint_tile(self, x: int, y: int):
         self._repaint_tiles([(x, y)])

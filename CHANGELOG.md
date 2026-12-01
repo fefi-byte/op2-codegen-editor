@@ -17,6 +17,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
   without asking.
 
 ### Changed
+- **Map view in tiles:** the map is no longer held as one full-resolution
+  pixmap (32 px per tile). A scene item draws only the visible part in
+  blocks of 512x512 px from a size-capped cache (160 MB); zoomed out it uses
+  reduced levels (16..1 px per tile). Painting and undo only rebuild the
+  changed blocks. Peak memory for *New map* 1024x512 drops from about 5.5 GB
+  to about 0.3 GB, 512x512 from 2.9 GB to 0.3 GB; taking over a generated
+  map takes 0.2 s instead of 5.5 s, a 24x24 stroke about 4 ms instead of up
+  to 0.5 s. `editor/tests/ram_messung.py` measures this (editor#3).
 - op2-ki v1.2.0: the AI builds the structure kits lying in its factory bays at
   the start first (vehicle factory first, lab in parallel) and gets its
   second mine earlier when it starts with kits. Multiplayer duels without
