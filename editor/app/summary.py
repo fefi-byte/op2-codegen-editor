@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QLabel, QLineEdit, QVBoxLayout, QWidget
 from . import i18n
 from .game_data import (
     ALL_UNITS, COMPARE, SPACEPORT_PRODUCTS, WEAPONS, condition_cargo_items,
-    truck_cargo_items,
+    truck_cargo_items, op2ki_status_text,
 )
 from mission_model import (
     BuildingGroupSpec, Condition, FightGroupSpec, MiningGroupSpec, ReinforceGroupSpec,
@@ -72,7 +72,7 @@ def action_condition_summary(c) -> str:
         return f"{neg}{var} {cmp} {c.value}"
     if c.kind == "op2kiStatus":
         code = int(getattr(c, "op2ki_code", 1) or 1)
-        was = tr(f"op2ki_status.{code}").split(" (")[0]
+        was = op2ki_status_text(code).split(" (")[0]
         return f"{neg}op2-ki P{c.player}: {was} {cmp} {c.value}"
     if c.kind == "loopUnitType":
         return f"{neg}unit.type == {(c.building_type or '?').replace('map', '')}"

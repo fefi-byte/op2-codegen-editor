@@ -12,6 +12,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
   choice for the start positions: *spread* (away from the edge, equal
   surroundings; default), *ring* around the middle, or *classic*. Older
   OP2MappingLib builds without the `spawn_layout` key keep the classic picking.
+- **op2-ki command "New base":** new page in the *op2-ki command* action: the spot
+  (map click or X/Y), optionally a purpose (AI decides, ore, space, front, refuge)
+  and an ore beacon (map click). The AI decides how far to build the base up (no
+  type, role or size). Emits `basis=x,y[,purpose][,beaconX,beaconY]` (needs
+  op2-ki with the founding planner, stage 4).
+- **Condition "op2-ki reports":** standing bases incl. the start base (11), number
+  of new-base orders (12) and the state of ordered base N (0 none, 1 under way,
+  2 standing, 3 lost, 4 discarded). Value 10 now means "ordered bases standing".
 - **New map, learned generator:** every computation appends a timing table to
   `logs/neue_karte.log` (next to `config.ini`/the EXE): machine, library path and
   version, threads, the editor's steps and the library's stage table
@@ -22,6 +30,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
   normal; both are restored afterwards.
 
 ### Changed
+- Old free commands `aussenposten=x,y,size[,beacon]` keep working (op2-ki reads them
+  as a new base with purpose ore, size ignored); opening such an action shows a
+  hint and offers to convert it to the *New base* page.
 - **New map, learned generator:** default compute threads are all logical
   processors but one (was half, at most 8); the map does not depend on the count.
   Maps larger than 256x256 skip the separate preview sketch: the library computes

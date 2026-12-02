@@ -90,3 +90,59 @@ def test_befehl_aktion_bedingung_und_spielstand():
     assert "op2ki::Speicher op2ki;" in cpp          # Befehle ueberleben Speichern/Laden
     assert "op2ki::speicher(&g_save.op2ki);" in cpp
     assert "op2ki::fortsetzen();" in cpp
+
+
+# ---------------------------------------------------------------------------------------- Neue Basis (editor#7)
+from codegen_op2ki import aussenposten_alt, hat_aussenposten  # noqa: E402
+
+
+def test_befehl_neue_basis():
+    assert befehl_text({"art": "basis", "x": 10, "y": 20}) == "basis=10,20\n"
+    assert befehl_text({"art": "basis", "x": 10, "y": 20, "zweck": "front", "bake_x": -1, "bake_y": -1}) == "basis=10,20,front\n"
+    assert befehl_text({"art": "basis", "x": 10, "y": 20, "zweck": "erz", "bake_x": 26, "bake_y": 6}) == "basis=10,20,erz,26,6\n"
+    assert befehl_text({"art": "basis", "x": 10, "y": 20, "zweck": "", "bake_x": 26, "bake_y": 6}) == "basis=10,20,26,6\n"
+    assert befehl_text({"art": "basis", "x": 10, "y": 20, "zweck": "quatsch"}) == "basis=10,20\n"
+    # Karten-Pick der Bake, noch nicht ins Formular uebernommen
+    assert befehl_text({"art": "basis", "x": 1, "y": 2, "bake": {"x": 3, "y": 4}}) == "basis=1,2,3,4\n"
+    assert kurz({"spieler": 2, "art": "basis", "x": 10, "y": 20, "zweck": "erz", "bake_x": 26, "bake_y": 6}) == \
+        "P2: Neue Basis 10,20 (erz, Bake 26,6)"
+    assert kurz({"spieler": 1, "art": "basis", "x": 5, "y": 6}) == "P1: Neue Basis 5,6 (KI)"
+
+
+def test_alter_aussenposten():
+    # Freier Befehl bleibt unveraendert gueltig (op2-ki liest ihn als Basis, Groesse ignoriert)
+    assert befehl_text({"art": "befehl", "text": "aussenposten=10,20,4"}) == "aussenposten=10,20,4\n"
+    assert hat_aussenposten("rolle=1\naussenposten=10,20,4")
+    assert not hat_aussenposten("basis=10,20")
+    assert aussenposten_alt("aussenposten=10,20,4") == {"art": "basis", "x": 10, "y": 20, "zweck": "erz",
+                                                        "bake_x": -1, "bake_y": -1}
+    assert aussenposten_alt(" aussenposten=10,20,2,26,6 \n# alt") == {"art": "basis", "x": 10, "y": 20, "zweck": "erz",
+                                                                    "bake_x": 26, "bake_y": 6}
+    neu = aussenposten_alt("aussenposten=10,20,2,26,6")
+    assert befehl_text(neu) == "basis=10,20,erz,26,6\n"
+    assert aussenposten_alt("rolle=1\naussenposten=10,20,4") is None   # weitere Zeilen gingen verloren
+    assert aussenposten_alt("aussenposten=10,20") is None
+    assert aussenposten_alt("aussenposten=a,b,c") is None
+
+
+def test_basis_status_bedingung():
+    ki = PlayerSpec(is_human=False, op2ki=True, op2ki_rolle=2)
+    m = _mission(PlayerSpec(), ki)
+    aktion = TriggerAction(kind="op2ki", op2ki={"spieler": 1, "art": "basis", "x": 40, "y": 50, "zweck": "front"})
+    wenn = TriggerAction(kind="if", conditions=[ActionCondition(kind="op2kiStatus", player=1, op2ki_code=201,
+                                                                compare="cmpEqual", value="2")],
+                         then_actions=[TriggerAction(kind="op2ki", op2ki={"spieler": 1, "art": "drehbuchAus"})])
+    m.triggers = [TriggerDef(name="basen", condition="time", marks=1, actions=[aktion, wenn])]
+    cpp = generate_levelmain(m)
+    assert 'op2ki::befehl(1, "basis=40,50,front\\n");' in cpp
+    assert "op2ki::status(1, 201) == 2" in cpp
+
+
+def test_status_codes_texte():
+    sys.path.insert(0, str(WURZEL / "editor"))
+    from app.game_data import OP2KI_STATUS_CODES, op2ki_status_text
+    assert {10, 11, 12, 201, 209} <= set(OP2KI_STATUS_CODES)
+    for code in OP2KI_STATUS_CODES:
+        assert not op2ki_status_text(code).startswith("op2ki_status."), code
+    assert "3" in op2ki_status_text(203) and "verloren" in op2ki_status_text(203)
+    assert "7" in op2ki_status_text(107)

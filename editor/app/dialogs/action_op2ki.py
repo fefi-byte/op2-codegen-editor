@@ -1,9 +1,10 @@
-"""Unterformular der Aktion "op2-ki-Befehl": Drehbuch-Phase, Angriff, Verteidigung, Drehbuch beenden, freier Befehl.
+"""Unterformular der Aktion "op2-ki-Befehl": Drehbuch-Phase, Angriff, Verteidigung, neue Basis, Drehbuch beenden,
+freier Befehl.
 
 Die Daten liegen als dict in TriggerAction.op2ki (Aufbau: codegen/codegen_op2ki.py); daraus baut der Codegen den
 Befehlstext fuer op2ki::befehl. Orte und Bereiche lassen sich auf der Karte waehlen (ctx["on_punkt_pick"]).
 
-Sub-form of the "op2-ki command" action: script phase, attack, defence, end script, free command.
+Sub-form of the "op2-ki command" action: script phase, attack, defence, new base, end script, free command.
 """
 from __future__ import annotations
 
@@ -12,7 +13,11 @@ from PySide6.QtWidgets import QStackedWidget
 from ..common import *
 from .action_form import DictZiel
 
-ARTEN = ["phase", "angriff", "verteidigung", "drehbuchAus", "befehl"]
+import codegen_op2ki
+
+# Reihenfolge = Seiten im QStackedWidget
+ARTEN = ["phase", "angriff", "verteidigung", "basis", "drehbuchAus", "befehl"]
+ZWECKE = codegen_op2ki.ZWECKE
 ZIELE = ["basis", "spieler", "punkt", "schwaechste"]
 ANGRIFFSARTEN = ["basis", "ziel", "ueberfall", "halten"]
 TRUPPEN = ["auto", "beste", "liste", "vorhanden"]
@@ -98,11 +103,10 @@ class Op2kiAktionForm(QWidget):
         self.stapel.addWidget(self._seite_phase())
         self.stapel.addWidget(self._seite_angriff())
         self.stapel.addWidget(self._seite_verteidigung())
+        self.stapel.addWidget(self._seite_basis())
         hinweis = QLabel(tr("op2ki_form.drehbuch_aus_hinweis")); hinweis.setWordWrap(True)
         self.stapel.addWidget(hinweis)
-        self.text = QPlainTextEdit(); self.text.setPlaceholderText("rolle=2\nzbWache=6\naussenposten=10,20,4")
-        self.text.setMaximumHeight(90); self.text.textChanged.connect(self._geaendert)
-        self.stapel.addWidget(self.text)
+        self.stapel.addWidget(self._seite_befehl())
         form = QFormLayout(); form.setContentsMargins(0, 0, 0, 0)
         form.addRow(tr("op2ki_form.spieler"), self.spieler)
         form.addRow(tr("op2ki_form.art"), self.art)
@@ -218,6 +222,68 @@ class Op2kiAktionForm(QWidget):
         f.addRow(tr("op2ki_form.patrouille"), self.ve_patr)
         return w
 
+    def _seite_basis(self):
+        """Neue Basis: Ort (Klick oder X/Y), optional Zweck und Erz-Bake. Ausbau entscheidet die KI."""
+        w = QWidget(); f = QFormLayout(w); f.setContentsMargins(0, 0, 0, 0)
+        self.ba_x = QSpinBox(); self.ba_x.setRange(0, 1023); self.ba_y = QSpinBox(); self.ba_y.setRange(0, 1023)
+        pick = QPushButton(tr("op2ki_form.ort_waehlen")); pick.clicked.connect(self._basis_ort)
+        ort = QWidget(); ol = QHBoxLayout(ort); ol.setContentsMargins(0, 0, 0, 0)
+        ol.addWidget(QLabel("X")); ol.addWidget(self.ba_x); ol.addWidget(QLabel("Y")); ol.addWidget(self.ba_y); ol.addWidget(pick); ol.addStretch(1)
+        self.ba_zweck = QComboBox()
+        for z in ZWECKE:
+            self.ba_zweck.addItem(tr(f"op2ki_form.zweck_{z or 'ki'}"), z)
+        self.ba_zweck.setToolTip(tr("op2ki_form.zweck_tip"))
+        # Bake: -1 = ohne (Sonderwert "–" wie bei der Bauliste)
+        self.ba_bx = QSpinBox(); self.ba_bx.setRange(-1, 1023); self.ba_bx.setSpecialValueText("–"); self.ba_bx.setValue(-1)
+        self.ba_by = QSpinBox(); self.ba_by.setRange(-1, 1023); self.ba_by.setSpecialValueText("–"); self.ba_by.setValue(-1)
+        bpick = QPushButton(tr("op2ki_form.bake_waehlen")); bpick.clicked.connect(self._basis_bake)
+        bweg = QPushButton(tr("op2ki_form.bereich_weg")); bweg.clicked.connect(lambda: (self.ba_bx.setValue(-1), self.ba_by.setValue(-1)))
+        bake = QWidget(); bl = QHBoxLayout(bake); bl.setContentsMargins(0, 0, 0, 0)
+        bl.addWidget(QLabel("X")); bl.addWidget(self.ba_bx); bl.addWidget(QLabel("Y")); bl.addWidget(self.ba_by)
+        bl.addWidget(bpick); bl.addWidget(bweg); bl.addStretch(1)
+        bake.setToolTip(tr("op2ki_form.bake_tip"))
+        for s in (self.ba_x, self.ba_y, self.ba_bx, self.ba_by):
+            s.valueChanged.connect(self._geaendert)
+        self.ba_zweck.currentIndexChanged.connect(self._geaendert)
+        info = QLabel(tr("op2ki_form.basis_hinweis")); info.setWordWrap(True)
+        f.addRow(tr("op2ki_form.ort"), ort)
+        f.addRow(tr("op2ki_form.zweck"), self.ba_zweck)
+        f.addRow(tr("op2ki_form.bake"), bake)
+        f.addRow(info)
+        return w
+
+    def _seite_befehl(self):
+        """Freier Befehl; bei altem aussenposten= ein Hinweis mit Umstellen auf "Neue Basis"."""
+        w = QWidget(); lay = QVBoxLayout(w); lay.setContentsMargins(0, 0, 0, 0)
+        self.text = QPlainTextEdit(); self.text.setPlaceholderText("rolle=2\nzbWache=6\nbasis=10,20,front")
+        self.text.setMaximumHeight(90); self.text.textChanged.connect(self._geaendert)
+        self.alt_hinweis = QLabel(); self.alt_hinweis.setWordWrap(True)
+        self.alt_knopf = QPushButton(tr("op2ki_form.alt_umstellen")); self.alt_knopf.clicked.connect(self._alt_umstellen)
+        self.alt_box = QWidget(); al = QVBoxLayout(self.alt_box); al.setContentsMargins(0, 0, 0, 0)
+        al.addWidget(self.alt_hinweis); al.addWidget(self.alt_knopf)
+        self.alt_box.setVisible(False)
+        lay.addWidget(self.text); lay.addWidget(self.alt_box); lay.addStretch(1)
+        return w
+
+    def _alt_pruefen(self):
+        """Hinweis fuer alte Missionen: aussenposten=x,y,groesse wird als "neue Basis" gelesen, Groesse ignoriert."""
+        text = self.text.toPlainText()
+        alt = codegen_op2ki.hat_aussenposten(text)
+        self.alt_box.setVisible(alt)
+        if alt:
+            neu = codegen_op2ki.aussenposten_alt(text)
+            self.alt_hinweis.setText(tr("op2ki_form.alt_hinweis") + ("" if neu else "\n" + tr("op2ki_form.alt_nicht_allein")))
+            self.alt_knopf.setVisible(neu is not None)
+
+    def _alt_umstellen(self):
+        neu = codegen_op2ki.aussenposten_alt(self.text.toPlainText())
+        if not neu or self._aktion is None:
+            return
+        neu["spieler"] = self.spieler.value()
+        self._d.clear(); self._d.update(neu)
+        self.laden(self._aktion)
+        self.changed.emit()
+
     # ---------------------------------------------------------------------------------------------- Bauliste/Forschung
     def _bau_zeile(self, b: dict):
         r = self.bau.rowCount(); self.bau.insertRow(r)
@@ -280,6 +346,17 @@ class Op2kiAktionForm(QWidget):
         self._geaendert()
         self._pick(self._d, "point")
 
+    def _basis_ort(self):
+        self._geaendert()
+        self._pick(self._d, "point")
+
+    def _basis_bake(self):
+        """Bake per Klick: Pick schreibt x/y in ein Hilfs-dict, das in bake_x/bake_y umgesetzt wird."""
+        self._geaendert()
+        # leer anlegen: nur ein echter Klick setzt x/y (Abbruch laesst die Bake, wie sie war)
+        self._d["bake"] = b = {}
+        self._pick(b, "point")
+
     def _vert_bereich(self):
         self._geaendert()
         self._d["bereich"] = b = dict(self._d.get("bereich") or {})
@@ -324,7 +401,17 @@ class Op2kiAktionForm(QWidget):
         self.ve_anzahl.setValue(int(d.get("anzahl", 6) or 0))
         self.ve_einheiten.laden(d.get("einheiten") if d.get("art") == "verteidigung" else [])
         self._bereich_text()
+        # Neue Basis; ein Karten-Pick der Bake liegt als d["bake"] = {x, y} vor (siehe _basis_bake)
+        bake = d.pop("bake", None)
+        if isinstance(bake, dict) and "x" in bake and "y" in bake:
+            d["bake_x"], d["bake_y"] = int(bake["x"]), int(bake["y"])
+        if d.get("art") == "basis":
+            self.ba_x.setValue(int(d.get("x", 0) or 0)); self.ba_y.setValue(int(d.get("y", 0) or 0))
+        j = self.ba_zweck.findData(d.get("zweck", "") or ""); self.ba_zweck.setCurrentIndex(max(j, 0))
+        self.ba_bx.setValue(int(d.get("bake_x", -1) if d.get("bake_x") is not None else -1))
+        self.ba_by.setValue(int(d.get("bake_y", -1) if d.get("bake_y") is not None else -1))
         self.text.setPlainText(d.get("text", "") or "")
+        self._alt_pruefen()
         self._loading = False
 
     def daten(self) -> dict:
@@ -341,6 +428,11 @@ class Op2kiAktionForm(QWidget):
         elif art == "verteidigung":
             d.update(truppe=self.ve_truppe.currentData(), anzahl=self.ve_anzahl.value(), einheiten=self.ve_einheiten.daten(),
                      bereich=dict(self._d.get("bereich") or {}), turm=self.ve_turm.currentData(), patrouille=self.ve_patr.currentData())
+        elif art == "basis":
+            bx, by = self.ba_bx.value(), self.ba_by.value()
+            if bx < 0 or by < 0:
+                bx = by = -1
+            d.update(x=self.ba_x.value(), y=self.ba_y.value(), zweck=self.ba_zweck.currentData() or "", bake_x=bx, bake_y=by)
         elif art == "befehl":
             d["text"] = self.text.toPlainText()
         return d
@@ -348,6 +440,8 @@ class Op2kiAktionForm(QWidget):
     def _geaendert(self, *_):
         if self._loading:
             return
+        if self.art.currentData() == "befehl":
+            self._alt_pruefen()
         if self._aktion is not None:
             self._d.clear(); self._d.update(self.daten())
             self._aktion.op2ki = self._d

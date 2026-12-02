@@ -56,7 +56,7 @@ class ConditionEditDialog(QDialog):
         # op2-ki report (op2ki::status)
         self.op2ki_code = QComboBox()
         for code in OP2KI_STATUS_CODES:
-            self.op2ki_code.addItem(tr(f"op2ki_status.{code}"), code)
+            self.op2ki_code.addItem(op2ki_status_text(code), code)
         self.negate = QCheckBox(tr("action_editor.chk_negate"))
         # Befehlszustand fuer "Schleifen-Einheit: Befehl ist"
         # Command state for "loop unit: command is"
@@ -141,7 +141,12 @@ class ConditionEditDialog(QDialog):
         ci = self.command_type.findData(getattr(c, 'command_type', 'Move') or 'Move')
         if ci >= 0:
             self.command_type.setCurrentIndex(ci)
-        oi = self.op2ki_code.findData(int(getattr(c, 'op2ki_code', 1) or 1))
+        code = int(getattr(c, 'op2ki_code', 1) or 1)
+        oi = self.op2ki_code.findData(code)
+        if oi < 0:
+            # z. B. "Phase N fertig" (101..199) aus Projekten/Tests: als eigener Eintrag behalten
+            self.op2ki_code.addItem(op2ki_status_text(code), code)
+            oi = self.op2ki_code.findData(code)
         if oi >= 0:
             self.op2ki_code.setCurrentIndex(oi)
         li = self.loop_level.findData(getattr(c, 'loop_level', 'current') or 'current')

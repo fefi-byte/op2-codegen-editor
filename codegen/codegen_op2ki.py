@@ -4,7 +4,7 @@ Die KI (eigenes Projekt op2-ki, Submodul op2-ki/) versteht Text, "name=wert" je 
 kern/src/cpp/befehl.rs). Der Editor haelt die Daten als dict in TriggerAction.op2ki:
 
   spieler   int
-  art       "phase" | "angriff" | "verteidigung" | "drehbuchAus" | "befehl"
+  art       "phase" | "angriff" | "verteidigung" | "basis" | "drehbuchAus" | "befehl"
   phase:        id, bauen [{typ, n, x, y, r}] (x < 0 = ohne Ort), forschen [tech_id], fahrzeuge [{typ, waffe, n}],
                 grund (bool), reihe (bool)
   angriff:      ziel ("basis" | "spieler" | "punkt" | "schwaechste"), zielspieler, x, y, angriffsart ("basis" | "ziel" |
@@ -12,11 +12,18 @@ kern/src/cpp/befehl.rs). Der Editor haelt die Daten als dict in TriggerAction.op
                 "vorhanden"), anzahl, einheiten [{typ, waffe, n}], rueckzug, frist
   verteidigung: truppe ("auto" | "beste" | "liste"), anzahl, einheiten, bereich {x, y, width, height} oder leer,
                 turm (Waffe, "" = selbst), patrouille ("" | "an" | "aus")
-  befehl:       text (frei)
+  basis:        x, y (Ort der neuen Basis), zweck ("" = KI entscheidet | "erz" | "platz" | "front" | "zuflucht"),
+                bake_x, bake_y (Erz-Bake, < 0 = ohne; ohne Bake nimmt die KI alle Baken im Umkreis 8)
+                -> "basis=x,y[,zweck][,bakeX,bakeY]" (op2-ki DOKU/gruendung.md). Wie weit ausgebaut wird, entscheidet
+                die KI (kein Typ, keine Rolle, keine Groesse).
+  befehl:       text (frei); eine alte Zeile "aussenposten=x,y,groesse[,bakeX,bakeY]" liest die op2-ki als
+                "basis=x,y,erz[,bakeX,bakeY]" (Groesse ignoriert), siehe aussenposten_alt().
 
 op2-ki commands: build the command text for op2ki::befehl from an "op2-ki command" action.
 """
 from __future__ import annotations
+
+ZWECKE = ["", "erz", "platz", "front", "zuflucht"]   # "" = KI entscheidet
 
 
 def _name(m: str) -> str:
@@ -65,6 +72,18 @@ def befehl_text(d: dict) -> str:
         z.append(f"reihenfolge={1 if d.get('reihe', False) else 0}")
     elif art == "drehbuchAus":
         z.append("drehbuch=0")
+    elif art == "basis":
+        if isinstance(d.get("bake"), dict) and "x" in d["bake"] and "y" in d["bake"]:   # Karten-Pick, noch nicht uebernommen
+            d = dict(d, bake_x=d["bake"].get("x", -1), bake_y=d["bake"].get("y", -1))
+        s = f"basis={max(0, int(d.get('x', 0) or 0))},{max(0, int(d.get('y', 0) or 0))}"
+        zweck = (d.get("zweck", "") or "").strip()
+        if zweck in ZWECKE and zweck:
+            s += f",{zweck}"
+        bx, by = int(d.get("bake_x", -1) if d.get("bake_x") is not None else -1), \
+            int(d.get("bake_y", -1) if d.get("bake_y") is not None else -1)
+        if bx >= 0 and by >= 0:
+            s += f",{bx},{by}"
+        z.append(s)
     elif art == "angriff":
         z.append("angriff=1")
         ziel = d.get("ziel", "basis")
@@ -116,6 +135,36 @@ def befehl_text(d: dict) -> str:
     return "\n".join(z) + "\n"
 
 
+def aussenposten_alt(text: str) -> dict | None:
+    """Alte Aktion: freier Befehl, der genau aus einer Zeile "aussenposten=x,y,groesse[,bakeX,bakeY]" besteht ->
+    Daten fuer die Seite "Neue Basis" (Groesse faellt weg, Zweck Erz wie in der op2-ki). Sonst None.
+
+    Old action: free command that is exactly one "aussenposten=" line -> data for the "new base" page."""
+    zeilen = [z.strip() for z in (text or "").replace(";", "\n").splitlines()]
+    zeilen = [z for z in zeilen if z and not z.startswith("#")]
+    if len(zeilen) != 1:
+        return None
+    name, _, wert = zeilen[0].partition("=")
+    if name.strip() != "aussenposten":
+        return None
+    try:
+        teile = [int(t) for t in wert.split(",")]
+    except ValueError:
+        return None
+    if len(teile) not in (3, 5) or min(teile) < 0:
+        return None
+    d = {"art": "basis", "x": teile[0], "y": teile[1], "zweck": "erz", "bake_x": -1, "bake_y": -1}
+    if len(teile) == 5:
+        d["bake_x"], d["bake_y"] = teile[3], teile[4]
+    return d
+
+
+def hat_aussenposten(text: str) -> bool:
+    """Steht im freien Befehl eine alte aussenposten=-Zeile? / Does the free command use the old aussenposten=?"""
+    return any(z.strip().partition("=")[0].strip() == "aussenposten"
+               for z in (text or "").replace(";", "\n").splitlines())
+
+
 def kurz(d: dict) -> str:
     """Kurzbeschreibung fuer die Aktionskarte."""
     d = d or {}
@@ -130,5 +179,9 @@ def kurz(d: dict) -> str:
         return f"P{p}: Angriff ({d.get('ziel', 'basis')}, {d.get('angriffsart', 'basis')}{', zwei Wege' if d.get('parallel') else ''})"
     if art == "verteidigung":
         return f"P{p}: Verteidigung"
+    if art == "basis":
+        zweck = d.get("zweck", "") or "KI"
+        bake = f", Bake {int(d['bake_x'])},{int(d['bake_y'])}" if int(d.get("bake_x", -1) if d.get("bake_x") is not None else -1) >= 0 else ""
+        return f"P{p}: Neue Basis {int(d.get('x', 0) or 0)},{int(d.get('y', 0) or 0)} ({zweck}{bake})"
     t = (d.get("text", "") or "").replace("\n", "; ")
     return f"P{p}: {t[:44]}{'…' if len(t) > 44 else ''}"
