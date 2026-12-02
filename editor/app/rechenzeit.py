@@ -248,15 +248,22 @@ def cpu_avx2() -> str:
 
 
 def logische_kerne() -> int:
-    """Nutzbare logische Prozessoren (Affinitaet beachtet, wo Python es kann)."""
-    n = getattr(os, "process_cpu_count", None)
-    n = n() if n is not None else None
-    if not n and hasattr(os, "sched_getaffinity"):
+    """Nutzbare logische Prozessoren (Affinitaet beachtet, wo Python es kann).
+    Jede Quelle darf fehlen oder None liefern (z. B. aeltere Pythons ohne
+    os.process_cpu_count, Windows ohne sched_getaffinity); dann die naechste,
+    zuletzt 4. Usable logical processors; every source may be missing/None."""
+    for quelle in (getattr(os, "process_cpu_count", None),
+                   lambda: len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
+                   os.cpu_count):
+        if quelle is None:
+            continue
         try:
-            n = len(os.sched_getaffinity(0))
-        except OSError:
+            n = quelle()
+        except (OSError, ValueError, TypeError):
             n = None
-    return n or os.cpu_count() or 4
+        if n and int(n) > 0:
+            return int(n)
+    return 4
 
 
 class Protokoll:

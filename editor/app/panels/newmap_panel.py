@@ -341,7 +341,7 @@ class NewMapPanel(QWidget):
         thread_row = QHBoxLayout()
         thread_row.addWidget(QLabel(tr("newmap.lbl_netz_threads")))
         self.netz_threads = QSpinBox()
-        self.netz_threads.setRange(0, os.cpu_count() or 4)
+        self.netz_threads.setRange(0, max(os.cpu_count() or 4, maplib.threads_vorgabe()))
         self.netz_threads.setSpecialValueText(
             tr("newmap.netz_threads_auto", n=maplib.threads_vorgabe()))
         self.netz_threads.setToolTip(tr("newmap.netz_threads_hint"))

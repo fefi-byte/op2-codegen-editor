@@ -289,12 +289,27 @@ def gelernt_verfuegbar() -> bool:
 
 
 def threads_vorgabe() -> int:
-    """Rechenthreads ohne eigene Einstellung: alle logischen Kerne bis auf einen
-    (fuer die Oberflaeche). Das Ergebnis haengt nicht von der Threadzahl ab.
+    """Rechenthreads ohne eigene Einstellung: alle logischen Kerne. Das Ergebnis
+    haengt nicht von der Threadzahl ab.
 
-    Default compute threads: all logical processors but one (for the UI); the
-    result does not depend on the thread count."""
-    return max(1, rechenzeit.logische_kerne() - 1)
+    Nicht "alle bis auf einen" (editor#18): Die Bibliothek malt bis zu 8
+    Kartenstuecke gleichzeitig und gibt jedem ``threads // 8`` Threads; der Rest
+    bleibt ungenutzt. 15 Threads liefen dort also wie 8 (16 Kerne halb leer),
+    16 wie 16. Die Oberflaeche wartet waehrenddessen nur und braucht keinen
+    eigenen Kern.
+
+    Default compute threads: all logical processors. Not "all but one": the
+    library paints up to 8 chunks at once with ``threads // 8`` threads each, so
+    15 threads worked like 8 there."""
+    return max(1, rechenzeit.logische_kerne())
+
+
+def threads_text(threads: int) -> str:
+    """Threadzahl fuer das Zeitprotokoll: "automatisch -> N" oder "N (fest)".
+    Thread count for the timing log."""
+    if int(threads) > 0:
+        return f"{int(threads)} (fest)"
+    return f"automatisch -> {threads_vorgabe()}"
 
 
 class Abgebrochen(Exception):
@@ -323,10 +338,11 @@ def _gelernt(params, qualitaet: int, threads: int, fortschritt, abbruch, protoko
         return True
     # 0 = Vorgabe des Editors (nicht die der Bibliothek: halbe Kerne, hoechstens 8).
     # 0 = the editor's default, not the library's (half the cores, at most 8).
+    zeile = f"Threads: {threads_text(threads)}"
     threads = int(threads) if int(threads) > 0 else threads_vorgabe()
     notizen = protokoll.notizen if protokoll is not None else None
-    if protokoll is not None and f"Threads {threads}" not in protokoll.notizen:
-        protokoll.notiz(f"Threads {threads}")
+    if protokoll is not None and zeile not in protokoll.notizen:
+        protokoll.notiz(zeile)
     try:
         with rechenzeit.volle_leistung(notizen), rechenzeit.stderr_ins_protokoll():
             return _einstellungen(params, gelernt=True).generate_learned(
