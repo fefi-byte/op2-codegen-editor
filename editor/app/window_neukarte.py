@@ -55,11 +55,98 @@ class _NeueKarteMixin:
             self._sidebar_tabs.setCurrentWidget(self.terrain_panel)
         self._refresh_overview()
 
-    def apply_generated_map(self, generated, params):
-        """Erzeugtes Gelaende als aktuelle Karte setzen.
+    # ------------------------------------------------------------------
+    # Grobe Karte (editor#19): Skizze des gelernten Generators als Ebene in der
+    # grossen Ansicht, solange die fertige Karte im Hintergrund entsteht. Die
+    # Karte selbst (self.map), Startpunkte, Lavafelder und der Rueckgaengig-
+    # Verlauf bleiben dabei unberuehrt; die Ebene verdeckt nur die alte Karte.
+    # Rough map (editor#19): the learned generator's sketch as a layer in the
+    # main view while the finished map is computed in the background. The map
+    # itself, spawns, lava fields and the undo history stay untouched.
 
-        Take the generated terrain as the current map."""
+    def grobe_karte_zeigen(self, bild, breite: int, hoehe: int):
+        """Grobe Karte zeigen (ersetzt eine aeltere). `bild`: RGB (hoehe/2,
+        breite/2, 3) aus maplib.skizzenbild; `breite`, `hoehe` in Kacheln.
+        Hat die neue Karte eine andere Groesse als die gezeigte, wird die
+        Ansicht eingepasst, sonst bleibt sie, wie sie ist.
+
+        Show the rough map (replacing an older one); the view is only refitted
+        when the size differs from what is shown."""
+        import numpy as np
+        from PySide6.QtWidgets import QGraphicsPixmapItem
+        bild = np.ascontiguousarray(bild, dtype=np.uint8)
+        h, w = bild.shape[:2]
+        pix = QPixmap.fromImage(QImage(bild.data, w, h, w * 3, QImage.Format_RGB888).copy())
+        rect = QRectF(0, 0, breite * SCENE_TILE, hoehe * SCENE_TILE)
+        alt = self.scene.sceneRect()
+        self.grobe_karte_weg(ansicht=False)
+        item = QGraphicsPixmapItem(pix)
+        # Eine Skizzenzelle = 2 x 2 Kacheln; ohne Glaettung, damit Waende scharf bleiben.
+        # One sketch cell = 2 x 2 tiles; no smoothing so walls stay crisp.
+        item.setScale(rect.width() / max(1, w))
+        item.setTransformationMode(Qt.FastTransformation)
+        item.setZValue(-0.5)                 # ueber der Karte, unter allem anderen
+        self.scene.addItem(item)
+        # Was zur alten Karte gehoert, ausblenden (Karte, Startpunkte, Vulkane, Lava).
+        # Hide what belongs to the old map.
+        versteckt = []
+        alte = [getattr(self, "_map_item", None)]
+        for name in ("_spawn_items", "_volcano_items", "_lava_field_items"):
+            alte += list(getattr(self, name, None) or [])
+        for alt_item in alte:
+            try:
+                if alt_item is not None and alt_item.isVisible():
+                    alt_item.setVisible(False)
+                    versteckt.append(alt_item)
+            except RuntimeError:
+                pass
+        self._grobe_karte = {"item": item, "versteckt": versteckt, "rect": alt,
+                             "groesse": (breite, hoehe)}
+        if rect != alt:
+            self.scene.setSceneRect(rect)
+            self.view.zoom_fit()
+
+    def grobe_karte_aktiv(self) -> bool:
+        """Wird gerade eine grobe Karte statt der Karte gezeigt?"""
+        return getattr(self, "_grobe_karte", None) is not None
+
+    def grobe_karte_weg(self, ansicht: bool = True):
+        """Grobe Karte entfernen und die verdeckte Karte wieder zeigen
+        (Abbruch, neue Rechnung). `ansicht`: Szenengroesse und Ausschnitt
+        der Karte wiederherstellen, falls die grobe Karte sie geaendert hatte.
+
+        Remove the rough map and show the hidden map again."""
+        gk = getattr(self, "_grobe_karte", None)
+        self._grobe_karte = None
+        if gk is None:
+            return
+        for item in [gk["item"]] + gk["versteckt"]:
+            try:
+                if item is gk["item"]:
+                    if item.scene() is self.scene:
+                        self.scene.removeItem(item)
+                else:
+                    item.setVisible(True)
+            except RuntimeError:
+                pass               # schon mit der Szene geloescht / already gone
+        if ansicht and self.scene.sceneRect() != gk["rect"]:
+            self.scene.setSceneRect(gk["rect"])
+            self.view.zoom_fit()
+
+    def apply_generated_map(self, generated, params):
+        """Erzeugtes Gelaende als aktuelle Karte setzen. Lag eine grobe Karte
+        derselben Groesse davor, bleibt der Ausschnitt der Ansicht erhalten
+        (man hat sie vielleicht schon angesehen).
+
+        Take the generated terrain as the current map. If a rough map of the
+        same size was shown, the view keeps its zoom and position."""
         import mapgen
+        gk = getattr(self, "_grobe_karte", None)
+        ansicht = None
+        if gk is not None and gk["groesse"] == (params.width, params.height):
+            ansicht = (self.view.transform(),
+                       self.view.mapToScene(self.view.viewport().rect().center()))
+        self.grobe_karte_weg(ansicht=False)
         mapgen.apply_to_map(self.map, generated)
         self.map_name = self._custom_map_name()
         self.mapgen_params = {
@@ -70,7 +157,10 @@ class _NeueKarteMixin:
         self.spawn_points = [list(p) for p in generated.spawns]
         self.volcano_points = [list(p) for p in generated.volcanoes]
         self._collect_lava_fields(generated)
-        self._rebuild_scene_from_map()
+        self._rebuild_scene_from_map(einpassen=ansicht is None)
+        if ansicht is not None:
+            self.view.setTransform(ansicht[0])
+            self.view.centerOn(ansicht[1])
         self.map_edited = True
         self._refresh_overview()
         self.statusBar().showMessage(tr(
@@ -93,8 +183,11 @@ class _NeueKarteMixin:
             tiles.update((int(x), int(y)) for x, y in zone)
         self.lava_fields = [list(t) for t in sorted(tiles)]
 
-    def _rebuild_scene_from_map(self):
-        """Szene nach einem Kartenwechsel neu aufbauen (Objekte bleiben)."""
+    def _rebuild_scene_from_map(self, einpassen: bool = True):
+        """Szene nach einem Kartenwechsel neu aufbauen (Objekte bleiben).
+        `einpassen`: danach die ganze Karte zeigen. Rebuild the scene."""
+        # scene.clear() loescht auch eine grobe Karte. Also drops a rough map.
+        self._grobe_karte = None
         self.scene.clear()
         self._tile_pixmaps = {}
         self._tilesets_cache = None
@@ -115,7 +208,8 @@ class _NeueKarteMixin:
             self.terrain_panel.load()
         if self._terrain_active:
             self._refresh_terrain_overlay()
-        self.view.zoom_fit()
+        if einpassen:
+            self.view.zoom_fit()
 
     def _draw_spawn_points(self):
         """Startpunkte als Ringe auf der Karte markieren."""

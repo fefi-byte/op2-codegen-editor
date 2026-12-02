@@ -482,6 +482,12 @@ class _TerrainMixin:
         derives the tiles from it, including the cliff band along the new
         height edge with its cell type and matching neighbours.
         """
+        # Unter einer groben Karte (Neue Karte rechnet noch) liegt die alte,
+        # unsichtbare Karte -- dort nicht malen (editor#19).
+        # Under a rough map the old, hidden map lies -- don't paint there.
+        if getattr(self, "_grobe_karte", None) is not None:
+            self.statusBar().showMessage(tr("newmap.grob_nicht_malen"))
+            return
         if self.terrain_panel.modus() == MODUS_KACHELN:
             if getattr(self, "_paket_rahmen_an", False):
                 if self._paket_rahmen_start is None:

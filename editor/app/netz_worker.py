@@ -10,8 +10,8 @@ from . import maplib, rechenzeit
 
 
 class NetzWorker(QThread):
-    """Rechnet erst die Skizze (nur kleine Karten, siehe maplib.skizze_vorab),
-    dann die Karte; abbrechbar. Die Zeiten landen im Zeitprotokoll
+    """Rechnet erst die Skizze (grobe Karte, editor#19), dann die Karte;
+    abbrechbar. Die Zeiten landen im Zeitprotokoll
     (`protokoll`, abgeschlossen vom Panel nach dem Uebernehmen).
 
     Computes the sketch first (small maps only), then the map; can be
@@ -43,7 +43,7 @@ class NetzWorker(QThread):
             self.protokoll = prot
             prot.notiz(f"Bibliothek {maplib.bibliothek_info()}")
             sk = self.skizze
-            if sk is None and maplib.skizze_vorab(p):
+            if sk is None:
                 with prot.schritt("Skizze (Vorschau)"):
                     sk = maplib.skizze(p, self.threads, halt, prot)
             if sk is not None:
