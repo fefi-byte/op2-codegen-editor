@@ -20,11 +20,24 @@ and the project follows [Semantic Versioning](https://semver.org/).
 - **Condition "op2-ki reports":** standing bases incl. the start base (11), number
   of new-base orders (12) and the state of ordered base N (0 none, 1 under way,
   2 standing, 3 lost, 4 discarded). Value 10 now means "ordered bases standing".
+- **New map, learned generator:** every computation appends a timing table to
+  `logs/neue_karte.log` (next to `config.ini`/the EXE): machine, library path and
+  version, threads, the editor's steps and the library's stage table
+  (`OM_MAPGEN_TIMES`, on by default; `0` switches it off). On Windows the
+  library's table is buffered by its C runtime and appears when the editor is closed.
+- **Windows:** while computing, power throttling ("efficiency mode") is switched
+  off for the editor process and an idle/below-normal priority class raised to
+  normal; both are restored afterwards.
 
 ### Changed
 - Old free commands `aussenposten=x,y,size[,beacon]` keep working (op2-ki reads them
   as a new base with purpose ore, size ignored); opening such an action shows a
   hint and offers to convert it to the *New base* page.
+- **New map, learned generator:** default compute threads are all logical
+  processors but one (was half, at most 8); the map does not depend on the count.
+  Maps larger than 256x256 skip the separate preview sketch: the library computes
+  the sketch again when generating, so the preview cost about a fifth of the time
+  (1024x512 *fast*, 8 threads, Linux: 111 s -> 86 s).
 - OP2MappingLib submodule on the `lokal` branch (a1f2a1b): spawn layouts, closing
   cut cliff walls, learned generator in chunks (1024x512 *fast* in about 1.5 min,
   under 1 GB). The submodule URL points to the local Forgejo for now; switch it to

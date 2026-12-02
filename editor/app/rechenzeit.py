@@ -1,0 +1,289 @@
+"""Zeitprotokoll und volle Rechenleistung fuer den Kartengenerator (editor#14).
+
+Zeitprotokoll: Jede Rechnung des gelernten Generators schreibt eine Tabelle
+nach ``logs/neue_karte.log`` (neben config.ini bzw. der EXE): Groesse, Stufe,
+Threads, Prozessor, die Zeiten des Editors (Skizze, Generieren, Uebernehmen)
+und die Stufentabelle der Bibliothek (OM_MAPGEN_TIMES). Die Bibliothek
+schreibt ihre Tabelle nach stderr; das wird in die Datei umgeleitet:
+
+- Windows: Die DLL hat eine eigene, statische C-Laufzeit, die ihr stderr beim
+  Laden der DLL von GetStdHandle uebernimmt. Deshalb zeigt STD_ERROR_HANDLE
+  waehrend ``import op2maplib`` auf die Protokolldatei (nur Anhaengen) und
+  danach wieder auf den alten Wert.
+  Die C-Laufzeit puffert stderr, wenn es keine Konsole ist (UCRT); die
+  Tabellen der Bibliothek erscheinen daher erst, wenn der Puffer (4 KB) voll
+  ist oder der Editor beendet wird -- hinter den Editor-Zeilen.
+- sonst: Waehrend der Rechnung wird Dateideskriptor 2 auf die Datei gelegt.
+
+Volle Leistung (nur Windows): Waehrend der Rechnung wird das Power Throttling
+(EcoQoS, "Effizienzmodus" im Task-Manager) fuer den Prozess abgeschaltet und
+eine Leerlauf-/niedrige Prioritaetsklasse auf "normal" gehoben; danach wird
+der alte Zustand wiederhergestellt. Die Rechenthreads der Bibliothek entstehen
+erst in der Rechnung und uebernehmen die Prozesseinstellung.
+
+Timing log and full computing power for the map generator: each learned
+computation appends a table (editor stages plus the library's
+OM_MAPGEN_TIMES stage table, redirected from stderr) to logs/neue_karte.log.
+On Windows, power throttling (efficiency mode) is switched off and an
+idle/below-normal priority class raised while computing, then restored.
+"""
+from __future__ import annotations
+
+import contextlib
+import os
+import platform
+import sys
+import time
+from pathlib import Path
+
+_MAX_BYTES = 1 << 20          # groessere Protokolle werden neu begonnen
+
+
+def log_datei() -> Path:
+    """Pfad des Zeitprotokolls. Path of the timing log."""
+    import appconfig
+    return appconfig.base_dir() / "logs" / "neue_karte.log"
+
+
+def _vorbereiten() -> Path | None:
+    """Protokollordner anlegen, zu grosse Datei neu beginnen -> Pfad oder None."""
+    try:
+        p = log_datei()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if p.exists() and p.stat().st_size > _MAX_BYTES:
+            p.unlink()
+        return p
+    except OSError:
+        return None
+
+
+def schreiben(text: str) -> None:
+    """Text an das Protokoll anhaengen (Fehler werden verschluckt)."""
+    p = _vorbereiten()
+    if p is None:
+        return
+    try:
+        with open(p, "a", encoding="utf-8") as f:
+            f.write(text)
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# stderr der Bibliothek / the library's stderr
+
+def bibliothek_laden(laden):
+    """`laden()` (importiert op2maplib) mit Zeittabelle und umgeleitetem stderr.
+
+    Schaltet OM_MAPGEN_TIMES ein, wenn es nicht gesetzt ist ("0" schaltet es ab).
+    Calls `laden()` with OM_MAPGEN_TIMES on and, on Windows, the DLL's stderr
+    pointing at the log."""
+    os.environ.setdefault("OM_MAPGEN_TIMES", "1")
+    if sys.platform != "win32":
+        return laden()
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetStdHandle.restype = wintypes.HANDLE
+    k32.GetStdHandle.argtypes = [wintypes.DWORD]
+    k32.SetStdHandle.argtypes = [wintypes.DWORD, wintypes.HANDLE]
+    k32.CreateFileW.restype = wintypes.HANDLE
+    k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    STD_ERROR_HANDLE = wintypes.DWORD(-12 & 0xFFFFFFFF)
+    FILE_APPEND_DATA, SYNCHRONIZE = 0x0004, 0x00100000
+    SHARE_ALL, OPEN_ALWAYS, NORMAL = 0x7, 4, 0x80
+    INVALID = wintypes.HANDLE(-1).value
+    p = _vorbereiten()
+    h = None
+    if p is not None:
+        # Nur Anhaengen: jede Schreibung landet am Dateiende, auch wenn der
+        # Editor zwischendurch ueber einen eigenen Handle schreibt.
+        # Append only: every write goes to the end of the file.
+        h = k32.CreateFileW(str(p), FILE_APPEND_DATA | SYNCHRONIZE, SHARE_ALL, None,
+                            OPEN_ALWAYS, NORMAL, None)
+        if not h or h == INVALID:
+            h = None
+    alt = k32.GetStdHandle(STD_ERROR_HANDLE)
+    if h is not None:
+        k32.SetStdHandle(STD_ERROR_HANDLE, h)   # der Handle bleibt offen (gehoert der DLL)
+    try:
+        return laden()
+    finally:
+        if h is not None:
+            k32.SetStdHandle(STD_ERROR_HANDLE, alt)
+
+
+@contextlib.contextmanager
+def stderr_ins_protokoll():
+    """Ausserhalb von Windows: fd 2 waehrend der Rechnung auf das Protokoll legen."""
+    if sys.platform == "win32":
+        yield
+        return
+    p = _vorbereiten()
+    if p is None:
+        yield
+        return
+    try:
+        sys.stderr.flush()
+    except Exception:
+        pass
+    try:
+        alt = os.dup(2)
+        fd = os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    except OSError:
+        yield
+        return
+    try:
+        os.dup2(fd, 2)
+        yield
+    finally:
+        os.dup2(alt, 2)
+        os.close(alt)
+        os.close(fd)
+
+
+# ---------------------------------------------------------------------------
+# Effizienzmodus / power throttling (Windows)
+
+def _kernel32():
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.GetCurrentProcess.restype = wintypes.HANDLE
+    for name in ("SetProcessInformation", "GetProcessInformation"):
+        fn = getattr(k32, name, None)
+        if fn is not None:
+            fn.restype = wintypes.BOOL
+            fn.argtypes = [wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD]
+    k32.GetPriorityClass.restype = wintypes.DWORD
+    k32.GetPriorityClass.argtypes = [wintypes.HANDLE]
+    k32.SetPriorityClass.restype = wintypes.BOOL
+    k32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    return k32
+
+
+_PROCESS_POWER_THROTTLING = 4            # PROCESS_INFORMATION_CLASS ProcessPowerThrottling
+_EXECUTION_SPEED = 0x1                   # PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+_IDLE, _BELOW_NORMAL, _NORMAL = 0x40, 0x4000, 0x20
+
+
+def _drossel_struktur():
+    import ctypes
+    from ctypes import wintypes
+
+    class PowerThrottlingState(ctypes.Structure):
+        _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG),
+                    ("StateMask", wintypes.ULONG)]
+    return PowerThrottlingState
+
+
+@contextlib.contextmanager
+def volle_leistung(notiz: list | None = None):
+    """Waehrend des Blocks: kein Power Throttling, mindestens normale Prioritaet.
+
+    `notiz` bekommt eine Zeile ueber den vorherigen Zustand (fuer das Protokoll).
+    Ausserhalb von Windows ohne Wirkung.
+    During the block: no power throttling, at least normal priority (Windows)."""
+    if sys.platform != "win32":
+        yield
+        return
+    import ctypes
+    try:
+        k32 = _kernel32()
+        proc = k32.GetCurrentProcess()
+        State = _drossel_struktur()
+        vorher = State(1, 0, 0)
+        gelesen = bool(getattr(k32, "GetProcessInformation", None)) and bool(
+            k32.GetProcessInformation(proc, _PROCESS_POWER_THROTTLING,
+                                      ctypes.byref(vorher), ctypes.sizeof(vorher)))
+        aus = State(1, _EXECUTION_SPEED, 0)     # gesteuert: Drosselung aus / HighQoS
+        gesetzt = bool(k32.SetProcessInformation(proc, _PROCESS_POWER_THROTTLING,
+                                                 ctypes.byref(aus), ctypes.sizeof(aus)))
+        klasse = k32.GetPriorityClass(proc)
+        gehoben = klasse in (_IDLE, _BELOW_NORMAL) and bool(k32.SetPriorityClass(proc, _NORMAL))
+    except Exception as e:                       # alte Windows-Versionen, fehlende Funktionen
+        if notiz is not None:
+            notiz.append(f"Effizienzmodus: nicht steuerbar ({type(e).__name__}: {e})")
+        yield
+        return
+    if notiz is not None:
+        eco = ("an" if vorher.ControlMask & _EXECUTION_SPEED and vorher.StateMask & _EXECUTION_SPEED
+               else "aus/System" if gelesen else "unbekannt")
+        notiz.append(f"Effizienzmodus vorher: {eco}, Prioritaetsklasse 0x{klasse:x}; "
+                     f"waehrend der Rechnung: Drosselung {'aus' if gesetzt else 'NICHT abgeschaltet'}"
+                     f"{', Prioritaet normal' if gehoben else ''}")
+    try:
+        yield
+    finally:
+        try:
+            if gesetzt:
+                zurueck = State(1, vorher.ControlMask, vorher.StateMask) if gelesen else State(1, 0, 0)
+                k32.SetProcessInformation(proc, _PROCESS_POWER_THROTTLING,
+                                          ctypes.byref(zurueck), ctypes.sizeof(zurueck))
+            if gehoben:
+                k32.SetPriorityClass(proc, klasse)
+        except Exception:
+            pass
+
+
+# ---------------------------------------------------------------------------
+# Rechner / machine
+
+def cpu_avx2() -> str:
+    """Kann der Prozessor AVX2? ("ja"/"nein"/"?") -- die Wahl trifft die Bibliothek."""
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            PF_AVX2_INSTRUCTIONS_AVAILABLE = 40
+            return "ja" if ctypes.windll.kernel32.IsProcessorFeaturePresent(
+                PF_AVX2_INSTRUCTIONS_AVAILABLE) else "nein"
+        if Path("/proc/cpuinfo").exists():
+            for zeile in Path("/proc/cpuinfo").read_text().splitlines():
+                if zeile.startswith("flags"):
+                    return "ja" if " avx2" in zeile else "nein"
+    except Exception:
+        pass
+    return "?"
+
+
+def logische_kerne() -> int:
+    """Nutzbare logische Prozessoren (Affinitaet beachtet, wo Python es kann)."""
+    n = getattr(os, "process_cpu_count", None)
+    n = n() if n is not None else None
+    if not n and hasattr(os, "sched_getaffinity"):
+        try:
+            n = len(os.sched_getaffinity(0))
+        except OSError:
+            n = None
+    return n or os.cpu_count() or 4
+
+
+class Protokoll:
+    """Eine Rechnung im Zeitprotokoll: Kopf, Zeiten je Schritt, Abschluss.
+    One computation in the timing log."""
+
+    def __init__(self, titel: str):
+        self.t0 = time.perf_counter()
+        self.zeiten: list[tuple[str, float]] = []
+        self.notizen: list[str] = []
+        schreiben(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')}  {titel}\n"
+                  f"    {platform.platform()}, Python {platform.python_version()}, "
+                  f"logische Kerne {logische_kerne()}, CPU AVX2 {cpu_avx2()}\n")
+
+    @contextlib.contextmanager
+    def schritt(self, name: str):
+        t = time.perf_counter()
+        try:
+            yield
+        finally:
+            self.zeiten.append((name, time.perf_counter() - t))
+
+    def notiz(self, text: str) -> None:
+        self.notizen.append(text)
+
+    def abschluss(self, name: str = "gesamt") -> None:
+        zeilen = [f"    {t}\n" for t in self.notizen]
+        zeilen += [f"    {n:<34} {s:9.2f} s\n" for n, s in self.zeiten]
+        zeilen.append(f"    {name:<34} {time.perf_counter() - self.t0:9.2f} s\n")
+        schreiben("--- Editor:\n" + "".join(zeilen))
