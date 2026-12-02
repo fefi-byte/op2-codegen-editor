@@ -1,0 +1,11 @@
+LIBRARY odasl.dll
+EXPORTS
+wplInit
+wplExit
+wplSetPalette
+wplGetSystemMetrics
+wplAdjustWindowRect
+wplLoadResourceBitmap
+wplManualDialogSubclass
+wplEnable
+wplDisable

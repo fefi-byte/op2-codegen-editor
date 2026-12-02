@@ -43,7 +43,7 @@ Download: [Releases](https://github.com/fefi-byte/op2-codegen-editor/releases) (
 
 ![Map editor: brushes and the whole map](docs/images/Terrain.png)
 
-All map functions -- ground brush, cliff tool and *New map* with every template, classic and learned -- run only on OP2MappingLib (submodule `OP2MappingLib/`, no extra Python packages; the learned generator's networks are `OP2MappingLib/profiles/op2-net.bin`). Releases build `op2maplib.dll` from the submodule's sources. Locally the submodule's prebuilt DLL is used; on Windows the editor builds it from source with CMake when that DLL lacks the map generator, or always with `[build] op2maplib_selbst_bauen = true`. On Linux point `OP2MAPLIB_PATH` at a built `libop2maplib.so`. There is no Python fallback any more: without the library (or with `[terrain] op2maplib = false` in `config.ini`) the editor says the map functions are unavailable.
+All map functions -- ground brush, cliff tool and *New map* with every template, classic and learned -- run only on OP2MappingLib (submodule `OP2MappingLib/`, no extra Python packages; the learned generator's networks are `OP2MappingLib/profiles/op2-net.bin`). Releases build `op2maplib.dll` from the submodule's sources. Locally the submodule's prebuilt DLL is used; on Windows the editor builds it from source with CMake when that DLL lacks the map generator, or always with `[build] op2maplib_selbst_bauen = true`. On Linux point `OP2MAPLIB_PATH` at a built `libop2maplib.so` (see [docs/linux.md](docs/linux.md)). There is no Python fallback any more: without the library (or with `[terrain] op2maplib = false` in `config.ini`) the editor says the map functions are unavailable.
 
 ### General
 
@@ -51,6 +51,8 @@ All map functions -- ground brush, cliff tool and *New map* with every template,
 - Undo/redo with a history list, remembered window layout
 
 ## Quick start
+
+**Linux:** step-by-step guide for the editor, large maps, building mission DLLs with clang-cl and testing under Wine: [docs/linux.md](docs/linux.md) (English, Deutsch).
 
 ### Requirements
 

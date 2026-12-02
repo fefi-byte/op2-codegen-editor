@@ -145,8 +145,15 @@ def build_folder(folder: Path) -> Path:
         # Linux: clang-cl (MSVC ABI, can link Outpost2.lib) + CRT/SDK from
         # "xwin splat". The toolchain file also presets the regenerated import
         # libs (OUTPOST2_LIB, ODASL_LIB); override via OP2_CMAKE_TOOLCHAIN.
+        # Reihenfolge: OP2_CMAKE_TOOLCHAIN, /opt/op2-toolchain, sonst die Datei
+        # im Repo (tools/linux/, siehe docs/linux.md).
+        # Order: OP2_CMAKE_TOOLCHAIN, /opt/op2-toolchain, else the repo's own
+        # file (tools/linux/, see docs/linux.md).
         toolchain = Path(os.environ.get(
             "OP2_CMAKE_TOOLCHAIN", "/opt/op2-toolchain/clang-cl-x86.cmake"))
+        if "OP2_CMAKE_TOOLCHAIN" not in os.environ and not toolchain.is_file():
+            toolchain = (Path(__file__).resolve().parent.parent
+                         / "tools" / "linux" / "clang-cl-x86.cmake")
         if not toolchain.is_file():
             raise BuildFehler(
                 "clang_toolchain_missing",
