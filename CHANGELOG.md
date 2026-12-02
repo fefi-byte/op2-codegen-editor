@@ -7,6 +7,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **New map, learned generator: the sketch is computed only once** (editor#25,
+  OP2MappingLib 0a090dd `om_mapgen_paint_learned`): the library keeps the sketch
+  shown as the rough map and paints the finished map from it instead of drawing
+  the sketch a second time. The map is the same, bit for bit. *Fast* paints from
+  the int8 sketch, *good* from the float sketch, so the preview is now exactly the
+  sketch of the finished map for both (before, *good* showed the int8 sketch and
+  could differ slightly). Restarting the same map after a cancel reuses the
+  sketch. Older library builds without `sketch_learned` keep the old way.
+
 ## [0.14.0-alpha] - 2026-12-02
 
 ### Added

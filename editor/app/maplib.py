@@ -319,15 +319,26 @@ class Abgebrochen(Exception):
 class Skizze:
     """Die Skizze einer gelernten Karte auf halber Aufloesung: Waende (0 keine,
     1..8 Fallrichtung O..NO) und Boeden (0 Erde, 1 Fels, 2 Sand, 3 Bewuchs, 4 sonst).
-    The sketch of a learned map at half resolution."""
-    def __init__(self, wand: np.ndarray, boden: np.ndarray):
+
+    `gelernt` ist die aufgehobene Skizze der Bibliothek (op2maplib.LearnedSketch,
+    OML 0a090dd), aus der `generieren_gelernt` die Karte malt, ohne die Skizze ein
+    zweites Mal zu rechnen; None bei aelteren Bibliotheken. `stufe` ist die Stufe,
+    fuer die sie gerechnet wurde ("schnell": int8-Netze, "gut": float-Netze).
+
+    The sketch of a learned map at half resolution. `gelernt` is the library's
+    kept sketch the map is painted from (None with older libraries), `stufe` the
+    quality it was drawn for."""
+    def __init__(self, wand: np.ndarray, boden: np.ndarray, gelernt=None,
+                 stufe: str = "schnell"):
         self.wand, self.boden = wand, boden
+        self.gelernt = gelernt
+        self.stufe = stufe
 
 
-def _gelernt(params, qualitaet: int, threads: int, fortschritt, abbruch, protokoll=None):
-    m = modell()
-    if m is None:
-        raise RuntimeError(fehlt_text())
+def _gelernt_aufruf(aufruf, threads: int, fortschritt, abbruch, protokoll=None):
+    """Einen Aufruf des gelernten Generators ausfuehren: `aufruf(threads, melde)`,
+    mit Threadvorgabe, Abbruch, voller Leistung und stderr ins Zeitprotokoll.
+    Runs one learned-generator call with threads, cancel and the timing log."""
     om = modul()
 
     def melde(anteil):
@@ -345,39 +356,92 @@ def _gelernt(params, qualitaet: int, threads: int, fortschritt, abbruch, protoko
         protokoll.notiz(zeile)
     try:
         with rechenzeit.volle_leistung(notizen), rechenzeit.stderr_ins_protokoll():
-            return _einstellungen(params, gelernt=True).generate_learned(
-                profil(), m, qualitaet, threads, melde)
+            return aufruf(threads, melde)
     except om.Op2MapLibError as e:
         if abbruch is not None and abbruch():
             raise Abgebrochen from e
         raise
 
 
+def _modell_pruefen():
+    m = modell()
+    if m is None:
+        raise RuntimeError(fehlt_text())
+    return m
+
+
+def _gelernt(params, qualitaet: int, threads: int, fortschritt, abbruch, protokoll=None):
+    m = _modell_pruefen()
+    return _gelernt_aufruf(
+        lambda t, melde: _einstellungen(params, gelernt=True).generate_learned(
+            profil(), m, qualitaet, t, melde),
+        threads, fortschritt, abbruch, protokoll)
+
+
+def _qualitaet(stufe: str) -> int:
+    q = modul().LearnedQuality
+    return q.GOOD if stufe == "gut" else q.FAST
+
+
+def skizze_aufhebbar() -> bool:
+    """Kann die Bibliothek aus einer fertigen Skizze malen (OML 0a090dd)?
+    Can the library paint from a kept sketch?"""
+    return (verfuegbar() and hasattr(modul(), "LearnedSketch")
+            and hasattr(modul().MapGenerator, "sketch_learned"))
+
+
 # Die Skizze rechnet das Panel fuer jede Groesse vorab: sie wird als grobe Karte
-# gezeigt, waehrend die fertige Karte entsteht (editor#19). Die Bibliothek rechnet
-# sie beim Generieren noch einmal, weil sie (Stand OML 51e13e1) keine fertige
-# Skizze annimmt; das kostet bei 1024x512 etwa 7-15 % mehr Gesamtzeit.
-# The panel computes the sketch first for every size and shows it as a rough
-# map while the finished map is computed (editor#19). The library computes it
-# again since it cannot take a finished sketch (about 7-15 % at 1024x512).
+# gezeigt, waehrend die fertige Karte entsteht (editor#19). Seit OML 0a090dd hebt
+# die Bibliothek sie auf und malt die Karte daraus, bitgleich zu generate_learned,
+# ohne sie ein zweites Mal zu rechnen (editor#25). "schnell" malt aus der
+# int8-Skizze (SKETCH), "gut" aus der float-Skizze (SKETCH_GOOD); die Vorschau
+# zeigt also genau die Skizze der fertigen Karte.
+# The panel computes the sketch first and shows it as a rough map (editor#19).
+# Since OML 0a090dd the library keeps it and paints the map from it, bit for bit
+# the same as generate_learned, without drawing the sketch twice (editor#25).
 
 
-def skizze(params, threads: int = 0, abbruch=None, protokoll=None) -> Skizze:
-    """Nur die Skizze (etwa eine Sekunde bei 128x128), fuer die Sofortvorschau."""
-    r = _gelernt(params, modul().LearnedQuality.SKETCH, threads, None, abbruch, protokoll)
+def skizze(params, threads: int = 0, abbruch=None, protokoll=None,
+           stufe: str = "schnell") -> Skizze:
+    """Nur die Skizze, fuer die Vorschau (etwa eine Sekunde bei 128x128); mit
+    neuer Bibliothek zum Malen aufgehoben. `stufe`: Stufe, mit der die Karte
+    danach gemalt wird ("schnell" oder "gut").
+    Only the sketch, kept for painting; `stufe` = the quality painted later."""
+    if not skizze_aufhebbar():
+        r = _gelernt(params, modul().LearnedQuality.SKETCH, threads, None, abbruch, protokoll)
+        form = (r.sketch_height, r.sketch_width)
+        return Skizze(np.array(r.sketch_walls, np.uint8).reshape(form),
+                      np.array(r.sketch_grounds, np.uint8).reshape(form))
+    m = _modell_pruefen()
+    ks = _gelernt_aufruf(
+        lambda t, melde: _einstellungen(params, gelernt=True).sketch_learned(
+            profil(), m, _qualitaet(stufe), t, melde),
+        threads, None, abbruch, protokoll)
+    r = ks.sketch
     form = (r.sketch_height, r.sketch_width)
+    gut = ks.quality == modul().LearnedQuality.SKETCH_GOOD
     return Skizze(np.array(r.sketch_walls, np.uint8).reshape(form),
-                  np.array(r.sketch_grounds, np.uint8).reshape(form))
+                  np.array(r.sketch_grounds, np.uint8).reshape(form),
+                  ks, "gut" if gut else "schnell")
 
 
 def generieren_gelernt(params, stufe: str = "schnell", threads: int = 0,
-                       fortschritt=None, abbruch=None, protokoll=None):
+                       fortschritt=None, abbruch=None, protokoll=None, skizze=None):
     """Karte mit dem gelernten Generator -> mapgen.GeneratedMap.
     `stufe`: "schnell" oder "gut"; `fortschritt(anteil)`, `abbruch()` -> True bricht ab;
-    `protokoll`: rechenzeit.Protokoll fuer das Zeitprotokoll (oder None)."""
-    q = modul().LearnedQuality
-    r = _gelernt(params, q.GOOD if stufe == "gut" else q.FAST, threads, fortschritt, abbruch,
-                 protokoll)
+    `protokoll`: rechenzeit.Protokoll fuer das Zeitprotokoll (oder None).
+    `skizze`: Skizze aus `skizze()` zu genau diesen Parametern: die Karte wird aus
+    ihr gemalt, gleich wie ohne, aber ohne die Skizze noch einmal zu rechnen
+    (eine Skizze der anderen Stufe rechnet die Bibliothek vorher selbst neu).
+    `skizze`: a sketch of exactly these params; the map is painted from it."""
+    ks = getattr(skizze, "gelernt", None)
+    if ks is None:
+        r = _gelernt(params, _qualitaet(stufe), threads, fortschritt, abbruch, protokoll)
+        return _ergebnis(r, params)
+    m = _modell_pruefen()
+    r = _gelernt_aufruf(
+        lambda t, melde: ks.paint(profil(), m, _qualitaet(stufe), t, melde),
+        threads, fortschritt, abbruch, protokoll)
     return _ergebnis(r, params)
 
 

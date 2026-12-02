@@ -639,8 +639,14 @@ class NewMapPanel(QWidget):
             self._worker.abbrechen()
             return
         params = self.params()
+        # Die Skizze dieser Karte weiterverwenden (Neustart nach Abbruch): die
+        # Bibliothek malt daraus, ohne sie neu zu rechnen (editor#25). Fuer eine
+        # andere Stufe rechnet der Worker die passende Skizze (gut: float-Netze).
+        # Reuse this map's sketch; another quality gets its own sketch.
         sk = self._skizze[1] if self._skizze and self._skizze[0] == params else None
-        if sk is None:
+        if sk is not None and sk.stufe != stufe:
+            sk = None
+        if sk is None and not (self._skizze and self._skizze[0] == params):
             # Die alte Vorschau gehoert zu einer anderen Karte.
             # The old preview belongs to another map.
             self.netz_bild.clear()

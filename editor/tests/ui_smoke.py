@@ -1404,11 +1404,13 @@ def check_new_map_vorlagen(win, app) -> None:
 
 def check_grobe_karte(win, app) -> None:
     """Grobe Karte (editor#19): Skizze in der grossen Ansicht, waehrend die
-    fertige Karte rechnet; Ersetzen, Abbruch und Groessenwechsel sauber.
+    fertige Karte rechnet; Ersetzen, Abbruch und Groessenwechsel sauber. Die
+    Karte wird aus genau dieser Skizze gemalt (editor#25), bitgleich.
 
     Rough map: the sketch in the main view while the finished map is computed;
     clean replace, cancel and size change."""
     import time
+    import numpy as np
     from app import maplib
     from app.common import SCENE_TILE
     if not maplib.gelernt_verfuegbar():
@@ -1485,6 +1487,35 @@ def check_grobe_karte(win, app) -> None:
     check("Grobe Karte: Abbruch stellt die Karte davor wieder her",
           not win.grobe_karte_aktiv() and win.map.to_bytes() == karte2
           and win._map_item.isVisible(), repr(panel.stats.text()))
+
+    # 2b) Neustart nach dem Abbruch (editor#25): dieselbe Skizze wird weiter-
+    # verwendet, die Bibliothek malt daraus; Karte = direkt erzeugte Karte.
+    # Restart after cancel reuses the sketch; the map equals the direct one.
+    alte_skizze = panel._skizze[1] if panel._skizze else None
+    check("Aus Skizze: Skizze aufgehoben (Bibliothek malt daraus)",
+          alte_skizze is not None and alte_skizze.gelernt is not None
+          and alte_skizze.stufe == "schnell")
+    panel._timer.stop()
+    panel._regenerate()
+    check("Aus Skizze: Neustart nimmt die Skizze von vorher",
+          panel._worker is not None and panel._worker.skizze is alte_skizze)
+    warten(lambda: panel._worker is None)
+    direkt = maplib.generieren_gelernt(panel.params(), "schnell", 0)
+    check("Aus Skizze: fertige Karte = direkt erzeugte Karte (bitgleich)",
+          panel._result is not None and np.array_equal(panel._result.tiles, direkt.tiles)
+          and not win.grobe_karte_aktiv())
+    karte3 = win.map.to_bytes()
+    # 2c) "Gut erzeugen" fuer dieselbe Karte: eigene Skizze (float-Netze), keine
+    # grobe Karte darueber, Karte = direkt mit "gut".
+    # "Good" for the same map: its own float sketch, no rough map on top.
+    panel._netz_start("gut")
+    check("Aus Skizze: gut rechnet eine eigene Skizze",
+          panel._worker is not None and panel._worker.skizze is None)
+    warten(lambda: panel._worker is None)
+    direkt_gut = maplib.generieren_gelernt(panel.params(), "gut", 0)
+    check("Aus Skizze: gut = direkt erzeugte Karte (bitgleich)",
+          panel._result is not None and np.array_equal(panel._result.tiles, direkt_gut.tiles)
+          and panel._skizze[1].stufe == "gut" and win.map.to_bytes() != karte3)
 
     # 3) Andere Groesse, dann Abbruch: Szene wieder auf Kartengroesse.
     rechnen(4714, (256, 256))

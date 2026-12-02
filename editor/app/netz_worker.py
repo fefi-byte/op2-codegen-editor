@@ -10,12 +10,15 @@ from . import maplib, rechenzeit
 
 
 class NetzWorker(QThread):
-    """Rechnet erst die Skizze (grobe Karte, editor#19), dann die Karte;
-    abbrechbar. Die Zeiten landen im Zeitprotokoll
-    (`protokoll`, abgeschlossen vom Panel nach dem Uebernehmen).
+    """Rechnet erst die Skizze (grobe Karte, editor#19), dann malt sie die Karte
+    aus genau dieser Skizze (editor#25, keine zweite Skizze); abbrechbar. Eine
+    mitgegebene Skizze (gleiche Parameter und Stufe, z. B. nach Abbruch) wird
+    weiterverwendet. Die Zeiten landen im Zeitprotokoll (`protokoll`,
+    abgeschlossen vom Panel nach dem Uebernehmen).
 
-    Computes the sketch first (small maps only), then the map; can be
-    cancelled. Timings go to the timing log (`protokoll`)."""
+    Computes the sketch first, then paints the map from that very sketch
+    (no second sketch); can be cancelled. A sketch passed in is reused.
+    Timings go to the timing log (`protokoll`)."""
     skizze_fertig = Signal(object)
     fortschritt = Signal(int)
     ok = Signal(object)
@@ -43,15 +46,18 @@ class NetzWorker(QThread):
             self.protokoll = prot
             prot.notiz(f"Bibliothek {maplib.bibliothek_info()}")
             sk = self.skizze
-            if sk is None:
+            if sk is None or sk.stufe != self.stufe:
                 with prot.schritt("Skizze (Vorschau)"):
-                    sk = maplib.skizze(p, self.threads, halt, prot)
-            if sk is not None:
-                self.skizze_fertig.emit(sk)
-            with prot.schritt("Generieren (Bibliothek)"):
+                    sk = maplib.skizze(p, self.threads, halt, prot, self.stufe)
+            else:
+                prot.notiz("Skizze weiterverwendet")
+            self.skizze_fertig.emit(sk)
+            schritt = ("Malen aus der Skizze (Bibliothek)" if sk.gelernt is not None
+                       else "Generieren (Bibliothek)")
+            with prot.schritt(schritt):
                 gen = maplib.generieren_gelernt(
                     p, self.stufe, self.threads,
-                    lambda a: self.fortschritt.emit(int(100 * a)), halt, prot)
+                    lambda a: self.fortschritt.emit(int(100 * a)), halt, prot, sk)
             self.ok.emit(gen)
         except maplib.Abgebrochen:
             self.abgebrochen = True

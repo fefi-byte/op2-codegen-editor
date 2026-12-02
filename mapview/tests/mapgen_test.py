@@ -130,6 +130,44 @@ def check_gelernt_skizze_abbruch():
     check("Stufe gut liefert eine Karte", gut.tiles.shape == (64, 64))
 
 
+def check_gelernt_aus_skizze():
+    """Karte aus der aufgehobenen Skizze (editor#25) = Karte direkt, bitgleich,
+    fuer beide Stufen; auch nach einem Abbruch beim Malen und fuer eine Skizze
+    der anderen Stufe. Map painted from the kept sketch = generated map."""
+    if not maplib.gelernt_verfuegbar():
+        return
+    if not maplib.skizze_aufhebbar():
+        check("Bibliothek kann aus der Skizze malen (OML 0a090dd)", False, "fehlt")
+        return
+    p = _par("netz", width=128, height=128, seed=11)
+    for stufe in ("schnell", "gut"):
+        direkt = maplib.generieren_gelernt(p, stufe, 4)
+        sk = maplib.skizze(p, 4, stufe=stufe)
+        check(f"Skizze {stufe}: aufgehoben, Stufe {sk.stufe}",
+              sk.gelernt is not None and sk.stufe == stufe)
+        gesehen = []
+        try:
+            maplib.generieren_gelernt(p, stufe, 2, gesehen.append,
+                                      abbruch=lambda: len(gesehen) >= 2, skizze=sk)
+            check(f"aus Skizze {stufe}: Abbruch", False, "lief zu Ende")
+        except maplib.Abgebrochen:
+            check(f"aus Skizze {stufe}: Abbruch", True)
+        stand: list[float] = []
+        gemalt = maplib.generieren_gelernt(p, stufe, 3, stand.append, skizze=sk)
+        check(f"aus Skizze {stufe}: bitgleich zur direkten Karte (auch nach Abbruch)",
+              np.array_equal(gemalt.tiles, direkt.tiles)
+              and np.array_equal(gemalt.cells, direkt.cells)
+              and gemalt.spawns == direkt.spawns and gemalt.volcanoes == direkt.volcanoes)
+        check(f"aus Skizze {stufe}: Fortschritt bis 1",
+              len(stand) > 1 and stand[-1] >= 0.999
+              and all(b >= a for a, b in zip(stand, stand[1:])),
+              f"{len(stand)} Meldungen")
+        anders = "gut" if stufe == "schnell" else "schnell"
+        quer = maplib.generieren_gelernt(p, anders, 4, skizze=sk)
+        check(f"Skizze {stufe}, gemalt {anders}: gleiche Karte wie direkt",
+              np.array_equal(quer.tiles, maplib.generieren_gelernt(p, anders, 4).tiles))
+
+
 def check_determinismus():
     a = maplib.generieren(_par(seed=42))
     b = maplib.generieren(_par(seed=42))
@@ -284,7 +322,7 @@ def check_ohne_bibliothek():
 
 
 GRUPPEN = [check_vorlagen_groessen, check_gelernt_groessen, check_gelernt_skizze_abbruch,
-           check_determinismus, check_regler, check_symmetrie, check_merkmale,
+           check_gelernt_aus_skizze, check_determinismus, check_regler, check_symmetrie, check_merkmale,
            check_schreibt_karte, check_boeden, check_ohne_bibliothek]
 
 
