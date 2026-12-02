@@ -77,8 +77,7 @@ def main() -> int:
             app.processEvents()
             ZEITEN["Erstes Zeichnen"] = time.perf_counter() - t
             gesamt = time.perf_counter() - t0
-            print(f"== Neue Karte {w}x{h} {stufe}, Threads {threads or maplib.threads_vorgabe()}"
-                  f" ({'Vorgabe' if not threads else 'fest'})")
+            print(f"== Neue Karte {w}x{h} {stufe}, Threads {maplib.threads_text(threads)}")
             for k, v in ZEITEN.items():
                 print(f"  {k:<24} {v:8.2f} s")
             print(f"  {'GESAMT':<24} {gesamt:8.2f} s")

@@ -34,7 +34,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
   as a new base with purpose ore, size ignored); opening such an action shows a
   hint and offers to convert it to the *New base* page.
 - **New map, learned generator:** default compute threads are all logical
-  processors but one (was half, at most 8); the map does not depend on the count.
+  processors (was half, at most 8); the map does not depend on the count. Not
+  "all but one": the library paints up to 8 chunks at once with `threads // 8`
+  threads each, so 15 threads on a 16-thread CPU ran like 8 there (editor#18).
+  The timing log shows `Threads: automatisch -> N` or `Threads: N (fest)`.
   Maps larger than 256x256 skip the separate preview sketch: the library computes
   the sketch again when generating, so the preview cost about a fifth of the time
   (1024x512 *fast*, 8 threads, Linux: 111 s -> 86 s).
