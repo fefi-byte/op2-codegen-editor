@@ -293,7 +293,13 @@ def check_trigger_panel(win, app) -> None:
     karten = [k for k in tp.act_scroll.widget().findChildren(ActionCard) if k.a.kind == "byDifficulty"]
     check("Schwierigkeits-Karte gebaut", len(karten) == 1)
     from app.validation import validate_mission
-    befunde = [b for b in validate_mission(win) if "Schwierigkeitsgrad" in b[1]]
+    from app.i18n import tr as _tr
+    # Texte der Pruefung ueber tr() bilden, damit der Test in jeder Sprache laeuft.
+    # Build the check texts via tr() so the test works in every UI language.
+    diff_texte = {_tr("validation.diff_empty", t=win.triggers[0].name)} | {
+        _tr("validation.diff_one_branch", t=win.triggers[0].name, grad=_tr(f"validation.diff_{g}"))
+        for g in ("leicht", "normal", "schwer")}
+    befunde = [b for b in validate_mission(win) if b[1] in diff_texte]
     check("Pruefung: nur ein Zweig -> Hinweis", [b[0] for b in befunde] == ["info"], str(befunde))
     win.triggers[0].actions.clear()
     tp.refresh_actions()

@@ -139,10 +139,26 @@ def test_basis_status_bedingung():
 
 
 def test_status_codes_texte():
+    """Prueft die Texte in fest gesetzter Sprache, unabhaengig von config.ini.
+
+    Checks the texts in a fixed language, independent of config.ini.
+    """
     sys.path.insert(0, str(WURZEL / "editor"))
+    from app import i18n
     from app.game_data import OP2KI_STATUS_CODES, op2ki_status_text
     assert {10, 11, 12, 201, 209} <= set(OP2KI_STATUS_CODES)
-    for code in OP2KI_STATUS_CODES:
-        assert not op2ki_status_text(code).startswith("op2ki_status."), code
-    assert "3" in op2ki_status_text(203) and "verloren" in op2ki_status_text(203)
-    assert "7" in op2ki_status_text(107)
+    erwartet = {"de": "verloren", "en": "lost"}
+    vorher_langs, vorher_aktiv = dict(i18n._langs), i18n._active
+    try:
+        for sprache, wort in erwartet.items():
+            i18n.init(sprache)
+            assert i18n.active() == sprache
+            for code in OP2KI_STATUS_CODES:
+                assert not op2ki_status_text(code).startswith("op2ki_status."), (sprache, code)
+            assert "3" in op2ki_status_text(203) and wort in op2ki_status_text(203), sprache
+            assert "7" in op2ki_status_text(107), sprache
+    finally:
+        # Vorherigen Sprachzustand wiederherstellen / restore previous language state
+        i18n._langs.clear()
+        i18n._langs.update(vorher_langs)
+        i18n._active = vorher_aktiv
