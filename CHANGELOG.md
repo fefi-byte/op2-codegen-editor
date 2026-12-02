@@ -7,6 +7,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.14.0-alpha] - 2026-12-02
+
 ### Added
 - **New map:** sizes 512x512 and 1024x512 (the largest Outpost 2 loads) and a
   choice for the start positions: *spread* (away from the edge, equal
