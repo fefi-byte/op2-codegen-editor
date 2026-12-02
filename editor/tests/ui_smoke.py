@@ -1396,6 +1396,108 @@ def check_new_map_vorlagen(win, app) -> None:
     pump(app, 20)
 
 
+def check_grobe_karte(win, app) -> None:
+    """Grobe Karte (editor#19): Skizze in der grossen Ansicht, waehrend die
+    fertige Karte rechnet; Ersetzen, Abbruch und Groessenwechsel sauber.
+
+    Rough map: the sketch in the main view while the finished map is computed;
+    clean replace, cancel and size change."""
+    import time
+    from app import maplib
+    from app.common import SCENE_TILE
+    if not maplib.gelernt_verfuegbar():
+        print("  (grobe Karte uebersprungen: kein gelernter Generator)")
+        return
+    win.new_generated_map()
+    pump(app, 20)
+    panel = win.newmap_panel
+    if not check("Grobe Karte: Panel offen", panel is not None):
+        return
+    idx = {panel.size_combo.itemData(i): i for i in range(panel.size_combo.count())}
+
+    def warten(bedingung, sekunden=180):
+        ende = time.time() + sekunden
+        while not bedingung() and time.time() < ende:
+            pump(app, 3)
+            time.sleep(0.01)
+        pump(app, 5)
+        return bedingung()
+
+    def rechnen(seed, groesse=(128, 128)):
+        """Neue Rechnung starten (ohne Timer) und auf die grobe Karte warten."""
+        panel._timer.stop()
+        panel.size_combo.setCurrentIndex(idx[groesse])
+        panel.seed.setValue(seed)
+        panel._timer.stop()
+        panel._regenerate()
+        return warten(lambda: win.grobe_karte_aktiv() or panel._worker is None)
+
+    panel.template.setCurrentIndex(panel.template.findData("netz"))
+    panel._timer.stop()
+    warten(lambda: panel._worker is None)
+    rechnen(4711)
+    warten(lambda: panel._worker is None)
+    check("Grobe Karte: erste Karte fertig, keine Vorschau mehr",
+          panel._result is not None and not win.grobe_karte_aktiv())
+    karte1 = win.map.to_bytes()
+    undo1 = len(win._undo_stack or [])
+
+    # 1) Ersetzen: grobe Karte erscheint, die Karte selbst bleibt unberuehrt.
+    zu_sehen = rechnen(4712)
+    check("Grobe Karte: erscheint vor der fertigen Karte", zu_sehen and win.grobe_karte_aktiv())
+    gk = win._grobe_karte or {}
+    item = gk.get("item")
+    check("Grobe Karte: deckt die ganze Karte ab",
+          item is not None and abs(item.sceneBoundingRect().width() - 128 * SCENE_TILE) < 1
+          and abs(item.sceneBoundingRect().height() - 128 * SCENE_TILE) < 1,
+          repr(item.sceneBoundingRect() if item is not None else None))
+    check("Grobe Karte: alte Karte ausgeblendet",
+          win._map_item is not None and not win._map_item.isVisible())
+    check("Grobe Karte: Karte darunter unveraendert", win.map.to_bytes() == karte1)
+    check("Grobe Karte: Uebernehmen gesperrt", not panel.keep_btn.isEnabled())
+    check("Grobe Karte: Fortschritt im Text", "%" in panel.stats.text(), repr(panel.stats.text()))
+    win._terrain_stamp(10, 10)          # muss abgewiesen werden / must be refused
+    check("Grobe Karte: Gelaende malen gesperrt", win.map.to_bytes() == karte1)
+    win.view.resetTransform()
+    win.view.scale(3.0, 3.0)
+    win.view.centerOn(40 * SCENE_TILE, 50 * SCENE_TILE)
+    zoom = win.view.transform().m11()
+    warten(lambda: panel._worker is None)
+    karte2 = win.map.to_bytes()
+    check("Grobe Karte: durch die fertige ersetzt",
+          not win.grobe_karte_aktiv() and karte2 != karte1 and panel._result is not None
+          and win._map_item is not None and win._map_item.isVisible())
+    check("Grobe Karte: Ausschnitt bleibt beim Ersetzen",
+          abs(win.view.transform().m11() - zoom) < 1e-6, f"{win.view.transform().m11()} / {zoom}")
+    check("Grobe Karte: Rueckgaengig-Verlauf unberuehrt", len(win._undo_stack or []) == undo1)
+
+    # 2) Abbruch: grobe Karte weg, die Karte davor wieder sichtbar.
+    rechnen(4713)
+    check("Grobe Karte: vor dem Abbruch sichtbar", win.grobe_karte_aktiv())
+    panel._netz_abbrechen()
+    warten(lambda: panel._worker is None, 60)
+    check("Grobe Karte: Abbruch stellt die Karte davor wieder her",
+          not win.grobe_karte_aktiv() and win.map.to_bytes() == karte2
+          and win._map_item.isVisible(), repr(panel.stats.text()))
+
+    # 3) Andere Groesse, dann Abbruch: Szene wieder auf Kartengroesse.
+    rechnen(4714, (256, 256))
+    gross = win.scene.sceneRect().width()
+    panel._netz_abbrechen()
+    warten(lambda: panel._worker is None, 60)
+    check("Grobe Karte: Groessenwechsel und zurueck",
+          abs(gross - 256 * SCENE_TILE) < 1
+          and abs(win.scene.sceneRect().width() - win.map.width * SCENE_TILE) < 1
+          and win.map.width == 128, f"{gross} / {win.scene.sceneRect().width()}")
+
+    # 4) Verwerfen waehrend der Rechnung: nichts bleibt liegen.
+    rechnen(4715)
+    panel.discard()
+    pump(app, 20)
+    check("Grobe Karte: Verwerfen raeumt auf",
+          win.newmap_panel is None and not win.grobe_karte_aktiv())
+
+
 def check_terrain_save(win, app) -> None:
     """Bearbeitete Karte speichern, Mission neu oeffnen, Aenderung pruefen."""
     import shutil
@@ -1544,6 +1646,7 @@ def run_checks(win, app) -> None:
     check_mission_layout(win, app)
     check_new_map(win, app)
     check_new_map_vorlagen(win, app)
+    check_grobe_karte(win, app)
     check_terrain_save(win, app)
     check_status_and_overview(win, app)
     check_techtree(win, app)

@@ -41,6 +41,7 @@ class _BuildMixin:
         self.building_groups.clear()
         self.reinforce_groups.clear()
         self._next_object_id = 1
+        self._grobe_karte = None          # mit der Szene weg (editor#19)
         self.scene.clear()
         self.view.rect_select_enabled = False
         self._placement_active = False

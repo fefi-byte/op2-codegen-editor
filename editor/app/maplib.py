@@ -353,19 +353,13 @@ def _gelernt(params, qualitaet: int, threads: int, fortschritt, abbruch, protoko
         raise
 
 
-# Bis zu dieser Kartenflaeche rechnet das Panel vorab die Skizze als Vorschau.
-# Die Bibliothek rechnet sie beim Generieren noch einmal (etwa ein Fuenftel der
-# Gesamtzeit); bei grossen Karten (1024x512: ~20 s) waere die Vorschau teurer
-# als nuetzlich.
-# Up to this map area the panel computes the sketch first as a preview. The
-# library computes it again when generating (about a fifth of the total time),
-# so for large maps the preview costs more than it helps.
-VORSCHAU_MAX_ZELLEN = 256 * 256
-
-
-def skizze_vorab(params) -> bool:
-    """Lohnt die Sofortvorschau (eigene Skizzenrechnung) fuer diese Groesse?"""
-    return params.width * params.height <= VORSCHAU_MAX_ZELLEN
+# Die Skizze rechnet das Panel fuer jede Groesse vorab: sie wird als grobe Karte
+# gezeigt, waehrend die fertige Karte entsteht (editor#19). Die Bibliothek rechnet
+# sie beim Generieren noch einmal, weil sie (Stand OML 51e13e1) keine fertige
+# Skizze annimmt; das kostet bei 1024x512 etwa 7-15 % mehr Gesamtzeit.
+# The panel computes the sketch first for every size and shows it as a rough
+# map while the finished map is computed (editor#19). The library computes it
+# again since it cannot take a finished sketch (about 7-15 % at 1024x512).
 
 
 def skizze(params, threads: int = 0, abbruch=None, protokoll=None) -> Skizze:

@@ -10,6 +10,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [0.14.0-alpha] - 2026-12-02
 
 ### Added
+- **New map, learned generator: rough map first** (editor#19): as soon as the
+  sketch is ready (about 15-20 s at 1024x512) it is shown in the main view in
+  ground colours (walls dark) while the finished map is computed in the
+  background; the panel shows the progress and the time left. You can already
+  pan, zoom and place objects. The finished map replaces it and keeps the view
+  (same size); cancelling or a new computation brings the previous map back.
+  The map, spawns and undo history are untouched until then, and terrain
+  painting waits for the finished map. Now for every size: the library computes
+  the sketch a second time (it cannot take a finished one yet), roughly 7-15 %
+  more total time on large maps.
 - **New map:** sizes 512x512 and 1024x512 (the largest Outpost 2 loads) and a
   choice for the start positions: *spread* (away from the edge, equal
   surroundings; default), *ring* around the middle, or *classic*. Older
