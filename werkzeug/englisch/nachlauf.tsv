@@ -3,3 +3,5 @@
 mapview/tests/mapgen_test.py	maplib.generieren(	maplib.generate_map(
 mapview/tests/mapgen_test.py	maplib.verfuegbar()	maplib.is_available()
 editor/app/panels/newmap_panel.py	**{k: r.value() / 100.0 for k, r in self.deco.items()},	**{{"krater": "crater", "risse": "cracks", "truemmer": "rubble"}[k]: r.value() / 100.0 for k, r in self.deco.items()},
+editor/tests/neukarte_messung.py	stopwatch(maplib, "skizze",	stopwatch(maplib, "sketch_",
+editor/tests/neukarte_messung.py	stopwatch(maplib, "generieren_gelernt",	stopwatch(maplib, "generate_map_learned",

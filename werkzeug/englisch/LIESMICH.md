@@ -44,3 +44,9 @@ Python mit PySide6/numpy (z. B. `~/venv/bin/python`), sonst fehlen deren Namen i
 - Platzhalter `{name}` in Strings und in den Werten von `lang.*.ini`, damit `tr(key, name=...)` weiter passt.
 - Attributnamen als String in `getattr/setattr/hasattr/delattr`, Parameternamen in `pytest.mark.parametrize`.
 - Modulpfade in Strings und Build-Dateien (`app.boeden` -> `app.grounds`).
+- argparse (editor#28): `add_argument("--text-datei")` legt das Attribut `text_datei` an. Ist es umbenannt, bekommt der Aufruf
+  `dest="text_file"` (und `metavar`, damit `--help` gleich bleibt); die Optionen auf der Kommandozeile bleiben deutsch
+  (Workflows rufen `--titel`, `--ersetzen` ...). Positionsargumente: Name -> neu, `metavar` = alter Name.
+- pytest-Knoten in Strings und Build-Dateien (`tests/test_suiten.py::test_editor_oberflaeche` -> `::test_editor_surface`).
+- Attributnamen, die als String an eigene Helfer gehen (z. B. `stopwatch(maplib, "skizze", ...)` in
+  `editor/tests/neukarte_messung.py`), erkennt das Werkzeug nicht: dafür `nachlauf.tsv`.

@@ -60,8 +60,8 @@ def main() -> int:
     win._maybe_reopen_last_mission = lambda *_a, **_k: None
     code = {"c": 1}
 
-    stopwatch(maplib, "skizze", "Skizze (Vorschau)")
-    stopwatch(maplib, "generieren_gelernt", "Generieren")
+    stopwatch(maplib, "sketch_", "Skizze (Vorschau)")
+    stopwatch(maplib, "generate_map_learned", "Generieren")
     stopwatch(mapgen, "apply_to_map", "  apply_to_map")
     stopwatch(win, "_rebuild_scene_from_map", "  Szene neu")
     stopwatch(win, "_refresh_overview", "  Uebersicht")

@@ -12,6 +12,9 @@ Umgeschrieben werden (per tokenize, Kommentare und Text bleiben):
 - Platzhalter "{alt}" / "{alt:..}" / "{alt!..}" in String-Literalen und in den Werten von lang.*.ini (tr(..., alt=...)),
 - das Attribut-Argument von getattr/setattr/hasattr/delattr/monkeypatch.setattr, wenn es ein umbenannter Name ist,
 - Modulpfade in Strings und Nicht-Python-Dateien (z. B. editor/app/boeden.py, app.boeden).
+- argparse: add_argument("--alt-name") legt das Attribut alt_name an; ist es umbenannt, bekommt der Aufruf dest="neu"
+  (Optionen auf der Kommandozeile bleiben); Positionsargument "alt" -> "neu" mit metavar="alt"; vorhandenes dest="alt" -> "neu".
+- pytest-Knoten in Strings und Nicht-Python-Dateien (tests/test_x.py::test_alt -> ::test_neu, z. B. --deselect in Workflows).
 Nicht umbenannt: Fremdnamen (stdlib, PySide6, numpy ...; siehe inventar.fremd), Schluessel von lang/config/Projekt-JSON (Strings).
 """
 import sys, io, re, tokenize, keyword, builtins, subprocess
@@ -159,6 +162,53 @@ def parametrize_strings(tl):
 STR_RE = re.compile(r"^([rbuRBUfF]*)(['\"]{3}|['\"])(.*)\2$", re.S)
 
 
+def argparse_aenderungen(tl, karte):
+    """add_argument(...): Attributname (dest) aus den Optionsnamen ableiten wie argparse; ist er umbenannt, dest setzen.
+    Rueckgabe: ({Token-Index: neuer String}, [(Token-Index, einzufuegender Text hinter dem Token)])."""
+    ersatz, einfueg = {}, []
+    for i, t in enumerate(tl):
+        if not (t.type == tokenize.NAME and t.string == "add_argument" and i + 1 < len(tl) and tl[i + 1].string == "("):
+            continue
+        tiefe, pos_str, kw, j = 0, [], {}, i + 1
+        while j < len(tl):
+            s = tl[j].string
+            if tl[j].type == tokenize.OP and s in "([{": tiefe += 1
+            elif tl[j].type == tokenize.OP and s in ")]}":
+                tiefe -= 1
+                if tiefe == 0: break
+            elif tiefe == 1 and tl[j].type == tokenize.STRING and not kw and tl[j - 1].string in ("(", ","):
+                pos_str.append(j)
+            elif tiefe == 1 and tl[j].type == tokenize.NAME and j + 1 < len(tl) and tl[j + 1].string == "=" \
+                    and tl[j - 1].string in ("(", ","):
+                kw[s] = j + 2
+            j += 1
+        werte = [STR_RE.match(tl[k].string) for k in pos_str]
+        if not werte or not all(werte): continue
+        namen = [m.group(3) for m in werte]
+        if "dest" in kw:
+            k = kw["dest"]; m = STR_RE.match(tl[k].string) if tl[k].type == tokenize.STRING else None
+            if m and m.group(3) in karte:
+                ersatz[k] = m.group(1) + m.group(2) + karte[m.group(3)] + m.group(2)
+            continue
+        lang_ = [n for n in namen if n.startswith("--")]
+        if lang_: dest = lang_[0][2:]
+        elif namen[0].startswith("-"): dest = namen[0][1:]
+        else: dest = namen[0]
+        dest = dest.replace("-", "_")
+        if dest not in karte: continue
+        q = werte[0].group(2)
+        if namen[0].startswith("-"):
+            zusatz = f", dest={q}{karte[dest]}{q}"
+            if "action" not in kw and "metavar" not in kw:  # Hilfe-Anzeige wie vorher (ZIEL statt TARGET_)
+                zusatz += f", metavar={q}{dest.upper()}{q}"
+            einfueg.append((pos_str[-1], zusatz))
+        else:  # Positionsargument: kein dest erlaubt, der Name selbst ist dest; Hilfe-Anzeige bleibt per metavar
+            ersatz[pos_str[0]] = werte[0].group(1) + q + karte[dest] + q
+            if "metavar" not in kw:
+                einfueg.append((pos_str[0], f", metavar={q}{namen[0]}{q}"))
+    return ersatz, einfueg
+
+
 def dict_kwargs(tl):
     """Indizes der Schluesselwort-Namen in dict(...)/x.update(...): das sind Daten-Schluessel (Projekt-JSON), bleiben."""
     out = set()
@@ -184,6 +234,7 @@ def umschreiben(src, karte, log, datei, modpfade):
     attr = attr_strings(tl)
     dkw = dict_kwargs(tl)
     par = parametrize_strings(tl)
+    argp, argp_einfueg = argparse_aenderungen(tl, karte)
     zeilen = src.splitlines(keepends=True)
     aend = []  # (zeile, spalte_start, spalte_ende(bei einzeiligen), neu) -- mehrzeilige Strings ueber Offsets
     offs = [0]
@@ -198,7 +249,9 @@ def umschreiben(src, karte, log, datei, modpfade):
         elif t.type in (tokenize.STRING, getattr(tokenize, "FSTRING_MIDDLE", -1)):
             s = t.string
             m = STR_RE.match(s) if t.type == tokenize.STRING else None
-            if i in attr and m and m.group(3) in karte:
+            if i in argp:
+                neu = argp[i]
+            elif i in attr and m and m.group(3) in karte:
                 neu = m.group(1) + m.group(2) + karte[m.group(3)] + m.group(2)
             elif i in par and m:
                 y = ",".join(re.sub(r"[A-Za-z_][A-Za-z0-9_]*", lambda n: karte.get(n.group(0), n.group(0)), x)
@@ -211,6 +264,9 @@ def umschreiben(src, karte, log, datei, modpfade):
             if neu is not None: log.append(f"{datei}:{t.start[0]}: {s[:120]} -> {neu[:120]}")
         if neu is not None:
             aend.append((pos(*t.start), pos(*t.end), neu))
+    for k, n in argp_einfueg:
+        log.append(f"{datei}:{tl[k].start[0]}: ARGPARSE {tl[k].string} + {n}")
+        aend.append((pos(*tl[k].end), pos(*tl[k].end), n))
     for a, e, n in sorted(aend, reverse=True):
         src = src[:a] + n + src[e:]
     return src
@@ -245,6 +301,14 @@ def modpfad_ersetzer(mv):
     return ersetze
 
 
+KNOTEN = re.compile(r"(?<=\.py)((?:::[A-Za-z_][A-Za-z0-9_]*)+)")
+
+
+def pytest_knoten(s, karte):
+    """tests/test_x.py::Klasse::test_alt -> Namen hinter '::' umbenennen."""
+    return KNOTEN.sub(lambda m: "".join("::" + karte.get(x, x) for x in m.group(1).split("::")[1:]), s)
+
+
 def main():
     a = sys.argv[1:]
     anwenden = "--anwenden" in a
@@ -256,7 +320,8 @@ def main():
     for n, alts, grund in koll: print("KOLLISION", n, "<-", ",".join(alts), "[" + ",".join(grund) + "]")
     mv = modul_umbenennungen(repo, karte)
     for x, y in mv.items(): print("MODUL", x, "->", y)
-    ersetze = modpfad_ersetzer(mv)
+    ersetze_pfade = modpfad_ersetzer(mv)
+    ersetze = lambda s: pytest_knoten(ersetze_pfade(s), karte)
     log = []
     for f in dateien(repo):
         s = f.read_text(); n = umschreiben(s, karte, log, f.relative_to(repo), ersetze)

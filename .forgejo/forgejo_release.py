@@ -45,12 +45,12 @@ def api_request(method_, url, token, data_=None, head_=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", required=True)
-    ap.add_argument("--ziel", required=True, help="Commit fuer neuen Tag / target commit")
-    ap.add_argument("--titel", required=True)
-    ap.add_argument("--text-datei")
-    ap.add_argument("--vorab", action="store_true", help="prerelease")
-    ap.add_argument("--ersetzen", action="store_true")
-    ap.add_argument("dateien", nargs="+")
+    ap.add_argument("--ziel", dest="target_", metavar="ZIEL", required=True, help="Commit fuer neuen Tag / target commit")
+    ap.add_argument("--titel", dest="title_", metavar="TITEL", required=True)
+    ap.add_argument("--text-datei", dest="text_file", metavar="TEXT_DATEI")
+    ap.add_argument("--vorab", dest="ahead", action="store_true", help="prerelease")
+    ap.add_argument("--ersetzen", dest="replace_", action="store_true")
+    ap.add_argument("file_list", metavar="dateien", nargs="+")
     a = ap.parse_args()
 
     token = os.environ["GITHUB_TOKEN"]
