@@ -157,7 +157,14 @@ class _PlacementMixin:
         label.setFlag(QGraphicsItem.ItemIgnoresTransformations, True)
         label.setZValue(1051)
         self.scene.addItem(label)
-        self._placement_preview_items = [rect, label]
+        # Anhaengen, nicht ersetzen: Geisterbild und Planierflaeche stehen
+        # schon in der Liste. Vorher fielen sie hier heraus, wurden beim
+        # naechsten Mausschritt nicht entfernt und blieben als Spur aus
+        # halbtransparenten Gebaeuden auf der Karte stehen (editor#33).
+        # Append, do not replace: the ghost sprite and the bulldozed ground are
+        # already in the list. Before they were dropped here, never removed on
+        # the next mouse move and left a trail of buildings (editor#33).
+        self._placement_preview_items += [rect, label]
 
     def _on_tile_hover(self, tx, ty):
         self._hover_tile = (tx, ty)

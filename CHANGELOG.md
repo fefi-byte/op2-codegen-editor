@@ -8,6 +8,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **Placing: the preview no longer leaves a trail of buildings** (editor#33):
+  while placing a structure, every mouse step left the preview's half-transparent
+  building image and bulldozed ground behind, so moving the mouse around a spot
+  drew rings of domes, labs and tubes that looked placed (they were never in the
+  object list and never saved). Only the frame and label were removed on the next
+  step. Now the whole preview follows the cursor and disappears with Esc or when
+  leaving the placing mode.
 - **World maps (width 512 and up) no longer hang the game at the seam**
   (editor#29, found in op2-ki#49): new maps always got a normal map's clip rect
   (32, 0, width+31, height-2). Outpost 2 treats maps from 512 tiles wide as world

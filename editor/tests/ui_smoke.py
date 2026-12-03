@@ -111,6 +111,41 @@ def check_vehicle_direction(win, app) -> None:
     pump(app)
 
 
+def check_placement_hover_trail(win, app) -> None:
+    """Die Platzier-Vorschau folgt der Maus und hinterlaesst keine Spur
+    (editor#33: Geisterbild und Planierflaeche blieben bei jedem Mausschritt
+    stehen und sahen aus wie gesetzte Gebaeude).
+
+    The placement preview follows the mouse and leaves no trail."""
+    from PySide6.QtWidgets import QGraphicsPixmapItem
+
+    win._sidebar_tabs.setCurrentIndex(0)
+    win.cat_combo.setCurrentIndex(0)
+    win.list.setCurrentRow(0)
+    win._activate_placement()
+    pump(app)
+    win._clear_placement_preview()
+    objects_before = len(win.objects)
+    items_before = len(win.scene.items())
+    win._on_tile_hover(40, 40)
+    pump(app, 5)
+    one = len(win.scene.items()) - items_before
+    for i in range(30):
+        win._on_tile_hover(40 + i % 10, 40 + i // 10 * 3)
+    pump(app, 5)
+    after = len(win.scene.items()) - items_before
+    check("Vorschau beim Mausbewegen ohne Spur", one > 0 and after == one,
+          f"(ein Schritt +{one}, 30 Schritte +{after})")
+    check("Vorschau zeigt das Gebaeudebild",
+          any(isinstance(it, QGraphicsPixmapItem) for it in win._placement_preview_items)
+          or win._sprites() is None)
+    check("Vorschau aendert die Objektliste nicht", len(win.objects) == objects_before)
+    win._escape_pressed()
+    pump(app, 5)
+    check("Esc entfernt die ganze Vorschau", len(win.scene.items()) == items_before,
+          f"({items_before} -> {len(win.scene.items())})")
+
+
 def check_placement_persistence(win, app) -> None:
     """Platzieren darf nicht unsichtbar abschalten (Rechtsklick/Esc/Tabs)."""
     win._sidebar_tabs.setCurrentIndex(0)
@@ -1731,6 +1766,7 @@ def run_checks(win, app) -> None:
     obj = place_one_object(win, app)
     check_zoom_thresholds(win, app, obj)
     check_vehicle_direction(win, app)
+    check_placement_hover_trail(win, app)
     check_placement_persistence(win, app)
     check_trigger_panel(win, app)
     check_groups_panel(win, app)
