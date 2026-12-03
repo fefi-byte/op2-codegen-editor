@@ -503,6 +503,21 @@ MeineMission/
 └── mission.dll      — kompilierte Missions-DLL
 ```
 
+Neue Projekte („Speichern unter“) landen standardmäßig unter
+`<Spielordner>\OPU\base\maps\<Projektname>` – ein Unterordner je Projekt wie
+bei den OPU-Karten (z. B. `OPU\base\maps\AxensHome\mp6_01.map`). Ist kein
+Spielordner mit `OPU\base\maps` bekannt, bleibt es bei `missions\` im
+Editor. Einen vorhandenen fremden Ordner (z. B. eine OPU-Karte) nimmt der Editor
+nicht. Projekte an anderen Orten lassen sich weiter öffnen und speichern; es
+wird nichts verschoben.
+
+Beim Bauen kopiert der Editor die Missions-DLL wie bisher in den Ausgabeordner
+und nach `OPU\`, und daneben jeweils `op2ki.dll` (falls genutzt), den eigenen
+Forschungsbaum und die eigene Karte des Projekts (eine Karte des Spiels findet
+das Spiel selbst). Das Spiel sucht die Karte zuerst im Ordner der DLL; lag sie
+nur im Projektordner außerhalb des Spiels, startete die Mission nicht.
+Eine noch ungespeicherte Geländeänderung kommt dabei mit ins Projekt.
+
 ### `mission.op2proj`-Felder
 
 | Schlüssel | Inhalt |

@@ -121,9 +121,9 @@ class _ProjectMixin:
             self.mining_groups.extend(added.values())
 
     def _missions_dir(self) -> Path:
-        d = ROOT / "missions"
-        d.mkdir(exist_ok=True)
-        return d
+        """Vorgabe fuer Speichern unter/Oeffnen: <Spiel>/OPU/base/maps, sonst
+        missions/ im Editor (editor#31). Default for save as/open."""
+        return mission_project.default_projects_dir(OP2_DIR, ROOT / "missions")
 
     def _new_object_uid(self) -> str:
         while True:
@@ -289,15 +289,22 @@ class _ProjectMixin:
         self._editor_adopt()
         from PySide6.QtWidgets import QInputDialog
         default_name = mission_project._slugify(self.mission_name)
+        projects_dir = self._missions_dir()
         name, ok = QInputDialog.getText(
             self, tr("window.dlg_save_mission"),
-            "Mission-Ordnername (wird unter missions/ angelegt):",
+            tr("window.dlg_save_mission_label", path=str(projects_dir)),
             text=default_name,
         )
         if not ok or not name.strip():
             return
         slug = mission_project._slugify(name.strip())
-        folder = self._missions_dir() / slug
+        folder = projects_dir / slug
+        if not mission_project.folder_free_for_project(folder):
+            # Fremder Ordner (z. B. eine OPU-Karte wie AxensHome): nichts
+            # hineinschreiben. A foreign folder: write nothing into it.
+            QMessageBox.warning(self, tr("window.dlg_save_mission"),
+                                tr("window.dlg_save_mission_foreign", path=str(folder)))
+            return
         if folder.is_dir() and any(folder.iterdir()):
             if QMessageBox.question(
                 self, tr("window.dlg_save_mission"),

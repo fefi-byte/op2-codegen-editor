@@ -500,6 +500,20 @@ MyMission/
 └── mission.dll      — compiled mission DLL
 ```
 
+New projects ("Save as") go to `<game folder>\OPU\base\maps\<project name>`
+by default, one subfolder per project like the OPU maps (e.g.
+`OPU\base\maps\AxensHome\mp6_01.map`). Without a known game folder that has
+`OPU\base\maps` it stays `missions\` in the editor. The editor never writes
+into an existing foreign folder (such as an OPU map). Projects elsewhere can
+still be opened and saved; nothing is moved.
+
+On Build the editor copies the mission DLL to the output folder and to `OPU\`
+as before, and next to each copy `op2ki.dll` (when used), the project's own tech
+tree and the project's own map (a stock map is found by the game itself). The
+game looks for the map in the DLL's folder first; when the map lay only in a
+project folder outside the game, the mission did not start. An unsaved terrain
+edit is written into the project on the way.
+
 ### `mission.op2proj` fields
 
 | Key | Content |

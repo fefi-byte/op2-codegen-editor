@@ -221,6 +221,70 @@ def write_mission_folder(
     return written
 
 
+def default_projects_dir(game_dir: Path | str | None, fallback: Path) -> Path:
+    """Vorgabe-Ordner fuer neue Projekte (editor#31).
+
+    Ist der Spielordner bekannt und hat er OPU/base/maps (OPU 1.4), dann
+    dieser: dort liegen auch die OPU-Karten je Unterordner (z. B.
+    AxensHome/mp6_01.map), und das Spiel findet die Karte eines Projekts dort
+    fuer jede Mission. Sonst wie bisher `fallback` (missions/ im Editor).
+
+    Default folder for new projects: <game>/OPU/base/maps when the game folder
+    is known and has it (like the OPU maps, one subfolder each), else
+    `fallback` as before."""
+    if game_dir:
+        for opu in ("OPU", "opu"):
+            maps = Path(game_dir) / opu / "base" / "maps"
+            if maps.is_dir():
+                return maps
+    fallback = Path(fallback)
+    fallback.mkdir(parents=True, exist_ok=True)
+    return fallback
+
+
+def folder_free_for_project(folder: Path) -> bool:
+    """Darf ein Projekt hierhin? Ja, wenn der Ordner fehlt, leer ist oder
+    schon ein Editor-Projekt ist -- nie in einen fremden Ordner wie die
+    OPU-Karte AxensHome. May a project go here? Yes when missing, empty or
+    already an editor project; never into a foreign folder."""
+    folder = Path(folder)
+    if not folder.exists():
+        return True
+    if not folder.is_dir():
+        return False
+    return is_mission_folder(folder) or not any(folder.iterdir())
+
+
+def map_copies_beside_dll(folder: Path, map_name: str, game_map: Path | None,
+                          dll_dirs: list[Path]) -> list[tuple[Path, Path]]:
+    """(Quelle, Ziel)-Paare: die Karte des Projekts neben jede DLL-Kopie.
+
+    Das Original sucht die Karte einer Mission zuerst im Ordner der DLL, dann
+    in OPU/base und OPU/maps (mit Unterordnern), dann im OPU-Ordner
+    (op2-rs catalog.rs `mission_file`). Liegt das Projekt woanders (z. B.
+    missions/ im Editor), fand das Spiel die Karte nicht und die Mission
+    startete nicht. Eine Karte des Spiels (`game_map` liegt weder im Projekt
+    noch neben einer DLL) wird nicht kopiert -- die findet das Spiel selbst.
+
+    (source, target) pairs: the project's map next to each DLL copy, as the
+    original looks beside the DLL first. A stock map of the game is not copied."""
+    folder = Path(folder)
+    if not map_name:
+        return []
+    src = folder / map_name
+    if not src.is_file():
+        return []
+    own = {folder.resolve(), *(Path(d).resolve() for d in dll_dirs)}
+    if game_map is not None and Path(game_map).resolve().parent not in own:
+        return []
+    out = []
+    for d in dll_dirs:
+        d = Path(d)
+        if d.resolve() != folder.resolve() and (src, d / map_name) not in out:
+            out.append((src, d / map_name))
+    return out
+
+
 def is_mission_folder(path: Path) -> bool:
     return path.is_dir() and (path / "mission.op2proj").is_file()
 
