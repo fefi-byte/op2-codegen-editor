@@ -7,6 +7,11 @@ class _MenuMixin:
     def _build_menu(self):
         m = self.menuBar().addMenu(tr("window.menu_file"))
         a = QAction(tr("window.new_map"), self); a.triggered.connect(self.new_generated_map); m.addAction(a)
+        # Karten nur noch hier, nicht mehr im Dialog Einstellungen (editor#32).
+        # Maps only here, no longer in the settings dialog.
+        a = QAction(tr("window.open_map"), self); a.triggered.connect(self.open_map); m.addAction(a)
+        a = QAction(tr("window.save_map"), self); a.triggered.connect(self.save_map); m.addAction(a)
+        a = QAction(tr("window.save_map_as"), self); a.triggered.connect(self.save_map_as); m.addAction(a)
         m.addSeparator()
         a = QAction(tr("window.open_project"), self); a.triggered.connect(self.open_project); m.addAction(a)
         a = QAction(tr("window.save_project"), self); a.triggered.connect(self.save_project); m.addAction(a)

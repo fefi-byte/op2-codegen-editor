@@ -23,6 +23,11 @@ class _BuildMixin:
 
         Load a map -- edited maps live in the mission folder, all others in
         the game folder."""
+        # Ueber das Menue geoeffnete/gespeicherte Datei (editor#32).
+        # A file opened/saved via the menu.
+        own = getattr(self, "_map_file", None)
+        if own is not None and Path(own).name.lower() == str(name).lower() and Path(own).is_file():
+            return Path(own).read_bytes()
         for folder in (self._map_search_folder, self.mission_folder):
             if folder:
                 cand = Path(folder) / name
@@ -30,13 +35,20 @@ class _BuildMixin:
                     return cand.read_bytes()
         return self.res.read_file(name)
 
-    def load_map(self, name):
+    def load_map(self, name, path: Path | None = None):
+        """Karte laden: `name` aus Projekt/Spielordner oder, mit `path`, genau
+        diese Datei (Menue Datei > Karte oeffnen, editor#32).
+
+        Load a map by name, or exactly the file `path`."""
         try:
-            self.map = Op2Map(self._read_map_bytes(name))
+            data = Path(path).read_bytes() if path else self._read_map_bytes(name)
+            self.map = Op2Map(data)
         except Exception as e:
             QMessageBox.critical(self, tr("window.error_title"), f"{e}\n\n{traceback.format_exc()}")
             return
         self.map_name = name
+        self._map_file = Path(path) if path else None
+        self._map_name_pinned = False
         self.objects.clear()
         self.building_groups.clear()
         self.reinforce_groups.clear()
@@ -95,7 +107,6 @@ class _BuildMixin:
         dlg = MissionSetupDialog(
             self, self.mission_name, self.mission_type,
             self.tech_tree, self.diff_setup, self.variables,
-            map_names=self.res.names(), current_map=self.map_name or "",
             briefing=self.briefing, campaign=self.campaign,
             campaign_mission=self.campaign_mission,
             max_tech_level=self.max_tech_level,
@@ -124,8 +135,6 @@ class _BuildMixin:
             self.tech_tree = dlg.tech_tree
             self.diff_setup = dlg.diff_setup
             self.variables = dlg.variables
-            if dlg.map_name and dlg.map_name != self.map_name:
-                self.load_map(dlg.map_name)
             self.setWindowTitle(f"OP2MissionBuilder — {self.mission_name}"
                                 + (f"  [{self.mission_folder.name}]" if self.mission_folder else ""))
 

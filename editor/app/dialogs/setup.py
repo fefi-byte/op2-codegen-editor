@@ -10,7 +10,6 @@ class MissionSetupDialog(QDialog):
     def __init__(self, parent, mission_name: str, mission_type: MissionType,
                  tech_tree: str, diff_setup: DifficultySetup,
                  variables: list[VariableDef],
-                 map_names: list[str] | None = None, current_map: str = "",
                  briefing: str = "", campaign: str = "",
                  campaign_mission: int = 1, max_tech_level: int = 12,
                  custom_code: str = ""):
@@ -19,13 +18,13 @@ class MissionSetupDialog(QDialog):
         self.resize(560, 580)
 
         # --- Basisdaten ---
-        self.map_combo = QComboBox()
-        for n in (map_names or []):
-            self.map_combo.addItem(n)
-        idx = self.map_combo.findText(current_map)
-        if idx >= 0:
-            self.map_combo.setCurrentIndex(idx)
-
+        # Kein Kartenfeld mehr (editor#32): Karten kommen nur ueber das Menue
+        # Datei (Karte oeffnen/speichern). Die Auswahlliste fiel bei einer
+        # eigenen Karte, die nicht im Spielordner steht, auf ihren ersten
+        # Eintrag (Ashes.map) zurueck, und OK lud dann diese Karte.
+        # No map field any more: maps are loaded via the File menu only. The
+        # combo fell back to its first entry (Ashes.map) for an own map not in
+        # the game folder, and OK then replaced the current map with it.
         self.name_edit = QLineEdit(mission_name)
         self.type_combo = QComboBox()
         for mt, label in [
@@ -81,7 +80,6 @@ class MissionSetupDialog(QDialog):
         self.custom_code_edit.setMaximumHeight(120)
 
         form = QFormLayout()
-        form.addRow(tr("setup.lbl_map"), self.map_combo)
         form.addRow(tr("setup.lbl_mission_name"), self.name_edit)
         form.addRow(tr("setup.lbl_mission_type"), self.type_combo)
         form.addRow(tr("setup.lbl_campaign_no"), self.campaign_spin)
@@ -176,10 +174,6 @@ class MissionSetupDialog(QDialog):
             self.var_table.removeRow(row)
 
     # --- Ergebnis auslesen ---
-
-    @property
-    def map_name(self) -> str:
-        return self.map_combo.currentText()
 
     @property
     def mission_name(self) -> str:

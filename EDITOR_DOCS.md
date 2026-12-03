@@ -38,7 +38,7 @@ The validation list, the overview and the history are docks that can be shown fr
 
 ### Menus
 
-- **File** — New map · Open / Save / Save as project · DLL output location · Quit
+- **File** — New map · Open / Save / Save as map · Open / Save / Save as project · DLL output location · Quit
 - **Edit** — Undo (Ctrl+Z) · Redo (Ctrl+Y) · Action designer · Edit lava fields · Delete all objects and groups
 - **View** — docks · tile grid · trigger zones · group areas · zoom 1:1 (Ctrl+0) · fit map (Ctrl+F)
 - **Language** — Automatic (system) · Deutsch · English (applies on next launch)

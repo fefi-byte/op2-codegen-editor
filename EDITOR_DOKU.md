@@ -38,7 +38,7 @@ Validierung, Übersicht und Verlauf sind Docks, die das Menü Ansicht einblendet
 
 ### Menüs
 
-- **Datei** — Neue Karte · Projekt öffnen / speichern / speichern unter · Ausgabeort der DLL · Beenden
+- **Datei** — Neue Karte · Karte öffnen / speichern / speichern unter · Projekt öffnen / speichern / speichern unter · Ausgabeort der DLL · Beenden
 - **Bearbeiten** — Rückgängig (Strg+Z) · Wiederholen (Strg+Y) · Aktions-Designer · Lavafelder bearbeiten · alle Objekte und Gruppen löschen
 - **Ansicht** — Docks · Kachelgitter · Trigger-Zonen · Gruppen-Bereiche · Zoom 1:1 (Strg+0) · Karte einpassen (Strg+F)
 - **Sprache** — Automatisch (System) · Deutsch · English (greift beim nächsten Start)
