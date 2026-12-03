@@ -53,6 +53,8 @@ class EditorWindow(
         self._map_item = None
         self._coarse_map = None          # editor#19: Vorschau der Neuen Karte
         self._map_search_folder = None
+        self._map_file = None            # editor#32: Datei der offenen Karte (Menue)
+        self._map_name_pinned = False    # Kartenname per "Karte speichern unter" gewaehlt
         self._after_build_start = False
         self._object_dialog_open = False
         self._overlay_enabled = False

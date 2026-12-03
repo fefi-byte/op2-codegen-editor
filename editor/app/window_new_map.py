@@ -149,6 +149,8 @@ class _NewMapMixin:
         self.coarse_map_path(view=False)
         mapgen.apply_to_map(self.map, generated)
         self.map_name = self._custom_map_name()
+        self._map_file = None            # noch nirgends gespeichert (editor#32)
+        self._map_name_pinned = False
         self.mapgen_params = {
             "seed": params.seed, "width": params.width, "height": params.height,
             "mix": params.mix, "roughness": params.roughness,

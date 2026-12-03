@@ -147,6 +147,10 @@ class _ProjectMixin:
             "difficulty": asdict(self.diff_setup),
             "variables": [asdict(v) for v in self.variables],
             "map": self.map_name,
+            # Kartenname selbst gewaehlt ("Karte speichern unter", editor#32):
+            # dann nicht mehr automatisch auf <Projekt>.map umstellen.
+            # Map name chosen by the user: keep it.
+            "map_name_chosen": bool(getattr(self, "_map_name_pinned", False)),
             # Erzeugte Karten reproduzierbar halten: Seed und Regler mitschreiben.
             # Keep generated maps reproducible: store seed and sliders.
             "mapgen": getattr(self, "mapgen_params", None),
@@ -180,8 +184,152 @@ class _ProjectMixin:
         """Bearbeitete Karte auf einen eigenen Dateinamen umstellen.
 
         Switch an edited map to its own file name."""
+        if getattr(self, "_map_name_pinned", False):
+            return          # Name per "Karte speichern unter" gewaehlt (editor#32)
         if getattr(self, "map_edited", False) and self.map_name != self._custom_map_name():
             self.map_name = self._custom_map_name()
+
+    # ------------------------------------------------------------------
+    # Karte oeffnen/speichern ueber das Menue Datei (editor#32).
+    # Open/save the map via the File menu.
+
+    def _is_game_map(self, name: str) -> bool:
+        """Karte des Spiels (nicht eines Editor-Projekts)? Projekte liegen seit
+        editor#31 ebenfalls unter OPU/base/maps und stehen deshalb im Index.
+
+        A map of the game, not of an editor project."""
+        found = self.res._index.get((name or "").lower())
+        return found is not None and not mission_project.is_mission_folder(Path(found).parent)
+
+    def _map_save_name(self) -> str:
+        """Dateiname fuer "Karte speichern": eine Karte des Spiels oder eine
+        bearbeitete Karte bekommt den Projektnamen (<Projekt>.map), ausser der
+        Nutzer hat selbst einen Namen gewaehlt.
+
+        File name for saving the map: <project>.map unless the user chose one."""
+        if getattr(self, "_map_name_pinned", False) and self.map_name:
+            return self.map_name
+        if (not self.map_name or self._is_game_map(self.map_name)
+                or getattr(self, "map_edited", False)):
+            return self._custom_map_name()
+        return self.map_name
+
+    def _write_map_file(self, target: Path) -> bool:
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(self.map.to_bytes())
+        except Exception as e:
+            QMessageBox.critical(self, tr("window.save_failed_title"), str(e))
+            return False
+        self.map_name = target.name
+        self._map_file = target
+        self.map_edited = False
+        self._title_update()
+        self.statusBar().showMessage(tr("window.status_map_saved", path=str(target)))
+        return True
+
+    def save_map(self) -> bool:
+        """Karte speichern: in den Projektordner (bzw. an die per "speichern
+        unter" gewaehlte Stelle); ohne Projektordner wie "speichern unter".
+
+        Save the map into the project folder (or where "save as" put it)."""
+        self._editor_adopt()
+        if self.map is None:
+            return False
+        own = getattr(self, "_map_file", None)
+        if getattr(self, "_map_name_pinned", False) and own is not None:
+            return self._write_map_file(Path(own))
+        folder = self.mission_folder
+        if not (folder and Path(folder).is_dir()):
+            return self.save_map_as()
+        return self._write_map_file(Path(folder) / self._map_save_name())
+
+    def save_map_as(self) -> bool:
+        """Karte unter frei gewaehltem Namen speichern; Vorgabe
+        <Projektname>.map im Projektordner (editor#31: OPU/base/maps/<Projekt>).
+
+        Save the map under a chosen name; default <project>.map in the project
+        folder."""
+        self._editor_adopt()
+        if self.map is None:
+            return False
+        folder = self.mission_folder
+        if folder and Path(folder).is_dir():
+            start = Path(folder)
+        else:
+            start = self._missions_dir()
+            sub = start / (mission_project._slugify(self.mission_name) or "mission")
+            if sub.is_dir():
+                start = sub
+        path, _ = QFileDialog.getSaveFileName(
+            self, tr("window.dlg_save_map"), str(start / self._map_save_name()),
+            f"{tr('window.filter_map')} (*.map);;{tr('window.filter_all')} (*.*)")
+        if not path:
+            return False
+        target = Path(path)
+        if target.suffix.lower() != ".map":
+            target = target.with_name(target.name + ".map")
+        game = self.res._index.get(target.name.lower())
+        if (game is not None and self._is_game_map(target.name)
+                and Path(game).resolve() == target.resolve()):
+            # Die Karte des Spiels nie ueberschreiben. Never overwrite a stock map.
+            QMessageBox.warning(self, tr("window.dlg_save_map"),
+                                tr("window.dlg_save_map_game", path=str(target)))
+            return False
+        if not self._write_map_file(target):
+            return False
+        self._map_name_pinned = True
+        return True
+
+    def _map_replace_ok(self) -> bool:
+        """Vor dem Laden einer anderen Karte: ungesicherte Kartenaenderungen
+        und platzierte Objekte gehen verloren -- nachfragen.
+
+        Ask before replacing an edited map or one with placed objects."""
+        if not (getattr(self, "map_edited", False) or self.objects):
+            return True
+        return QMessageBox.question(
+            self, tr("window.dlg_open_map"), tr("window.open_map_discard")) == QMessageBox.Yes
+
+    def open_map(self):
+        """Karte oeffnen: eine Karte des Spiels aus der Liste oder eine
+        .map-Datei. Die Mission verwendet danach diese Karte.
+
+        Open a map: a game map from the list or a .map file."""
+        self._editor_adopt()
+        if not self._map_replace_ok():
+            return
+        from PySide6.QtWidgets import QInputDialog
+        file_entry = tr("window.open_map_file_entry")
+        names = [file_entry] + list(self.res.names())
+        current = names.index(self.map_name) if self.map_name in names else 0
+        item, ok = QInputDialog.getItem(
+            self, tr("window.dlg_open_map"), tr("window.dlg_open_map_label"),
+            names, current, False)
+        if not ok or not item:
+            return
+        path = None
+        if item == file_entry:
+            folder = self.mission_folder
+            start = Path(folder) if folder and Path(folder).is_dir() else self._missions_dir()
+            chosen, _ = QFileDialog.getOpenFileName(
+                self, tr("window.dlg_open_map"), str(start),
+                f"{tr('window.filter_map')} (*.map);;{tr('window.filter_all')} (*.*)")
+            if not chosen:
+                return
+            path = Path(chosen)
+            item = path.name
+        before = self.map
+        self.load_map(item, path=path)
+        if self.map is before:
+            return                       # Laden fehlgeschlagen (Meldung kam schon)
+        # Seed, Startplaetze und Vulkane gehoerten zur alten (erzeugten) Karte.
+        # Seed, spawns and volcanoes belonged to the old generated map.
+        self.mapgen_params = None
+        self.spawn_points = []
+        self.volcano_points = []
+        self._clear_undo()
+        self._title_update()
 
     def _techtree_prepare(self) -> Path | None:
         """Der Mission einen eigenen Forschungsbaum geben und die Quelle dafuer
@@ -223,7 +371,11 @@ class _ProjectMixin:
         self._ensure_custom_map_name()
         map_source = None
         if self.map_name:
-            map_source = self.res._index.get(self.map_name.lower())
+            own = getattr(self, "_map_file", None)
+            if own is not None and Path(own).name == self.map_name and Path(own).is_file():
+                map_source = Path(own)       # per Menue geoeffnet/gespeichert (editor#32)
+            else:
+                map_source = self.res._index.get(self.map_name.lower())
             if map_source is None:
                 # Eigene (bearbeitete) Karte: liegt nicht im Spielordner,
                 # sondern beim bisherigen Missionsordner -- wichtig fuer
@@ -398,6 +550,7 @@ class _ProjectMixin:
         self.volcano_points = [list(p) for p in data.get("volcano_points", [])]
         self.lava_fields = [list(p) for p in data.get("lava_fields", [])]
         self.load_map(data.get("map", self.map_name))
+        self._map_name_pinned = bool(data.get("map_name_chosen", False))
         self._draw_spawn_points()
         self._draw_volcano_points()
         self._draw_lava_fields()

@@ -1687,6 +1687,128 @@ def check_map_beside_dll(win, app) -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def check_map_menu(win, app) -> None:
+    """editor#32: Mission-Einstellungen haben kein Kartenfeld mehr -- OK laesst
+    die offene Karte stehen. Karten kommen ueber Datei > Karte oeffnen /
+    speichern / speichern unter. Laeuft nur im Temp-Ordner.
+
+    The settings dialog has no map field any more; OK keeps the open map.
+    Maps go through File > Open / Save / Save map as. Temp folder only."""
+    import shutil
+    import tempfile
+    from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
+    from app.dialogs.setup import MissionSetupDialog
+
+    tmp = Path(tempfile.mkdtemp(prefix="op2_ui_smoke_map32_"))
+    saved_cls = {
+        (MissionSetupDialog, "exec"): MissionSetupDialog.exec,
+        (QFileDialog, "getSaveFileName"): QFileDialog.getSaveFileName,
+        (QFileDialog, "getOpenFileName"): QFileDialog.getOpenFileName,
+        (QInputDialog, "getItem"): QInputDialog.getItem,
+        (QMessageBox, "question"): QMessageBox.question,
+        (QMessageBox, "warning"): QMessageBox.warning,
+    }
+    old = (win.mission_folder, win.mission_name)
+    warned: list = []
+    try:
+        # 1) Eigene (ungespeicherte) Karte wie nach "Neue Karte": Name nicht in
+        #    der Liste des Spiels. Dialog oeffnen, OK -> Karte bleibt.
+        win.mission_name = "Karte Menue"
+        win.map_name = win._custom_map_name()
+        win.map_edited = True
+        win._map_file, win._map_name_pinned = None, False
+        before_map, before_name = win.map, win.map_name
+        before_bytes = win.map.to_bytes()
+        MissionSetupDialog.exec = lambda self: QDialog.Accepted
+        win.edit_setup()
+        pump(app)
+        check("Einstellungen + OK: Karte bleibt (kein Ashes.map)",
+              win.map is before_map and win.map_name == before_name
+              and win.map.to_bytes() == before_bytes, win.map_name)
+        dlg = MissionSetupDialog(win, win.mission_name, win.mission_type, win.tech_tree,
+                                 win.diff_setup, win.variables)
+        check("Einstellungen ohne Kartenfeld", not hasattr(dlg, "map_combo"))
+        dlg.deleteLater()
+
+        # 2) Karte speichern ohne Projektordner -> speichern unter, Vorgabe
+        #    <Projekt>.map. Save without project folder -> save as.
+        win.mission_folder = None
+        asked: list = []
+        target = tmp / "eigen" / "meinekarte"
+
+        def _save_name(*a, **k):
+            asked.append(a[2] if len(a) > 2 else "")
+            return str(target), ""
+        QFileDialog.getSaveFileName = staticmethod(_save_name)
+        ok = win.save_map()
+        written = target.with_name("meinekarte.map")
+        check("Karte speichern (unter): Vorgabe <Projekt>.map",
+              bool(asked) and Path(asked[0]).name == win._custom_map_name(), str(asked))
+        check("Karte speichern unter: Datei mit .map geschrieben",
+              ok and written.is_file() and written.read_bytes() == win.map.to_bytes())
+        check("Karte speichern unter: Name gilt fuer die Mission",
+              win.map_name == "meinekarte.map" and win._map_name_pinned
+              and not win.map_edited, win.map_name)
+        check("Mission liest die gespeicherte Karte",
+              win._read_map_bytes("meinekarte.map") == written.read_bytes())
+        win._mark_map_edited()
+        win._ensure_custom_map_name()
+        check("Gewaehlter Kartenname bleibt nach Aenderung", win.map_name == "meinekarte.map")
+
+        # 3) Mit Projektordner, Name nicht gewaehlt: Karte speichern schreibt
+        #    <Projekt>.map in den Projektordner ohne Rueckfrage.
+        proj = tmp / "projekt"
+        proj.mkdir()
+        win.mission_folder = proj
+        win._map_name_pinned = False
+        asked.clear()
+        check("Karte speichern in den Projektordner",
+              win.save_map() and not asked and (proj / win._custom_map_name()).is_file()
+              and win.map_name == win._custom_map_name(), str(asked))
+
+        # 4) Karte des Spiels nie ueberschreiben. Never overwrite a stock map.
+        names = win.res.names()
+        game_name = next((n for n in names if win._is_game_map(n)), None)
+        if game_name:
+            game_path = win.res._index[game_name.lower()]
+            game_bytes = game_path.read_bytes()
+            QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (str(game_path), ""))
+            QMessageBox.warning = staticmethod(lambda *a, **k: warned.append(a))
+            check("Karte des Spiels wird nicht ueberschrieben",
+                  not win.save_map_as() and warned and game_path.read_bytes() == game_bytes)
+
+            # 5) Karte oeffnen: aus der Liste des Spiels, mit Rueckfrage.
+            win.map_edited = True
+            questions: list = []
+
+            def _yes(*a, **k):
+                questions.append(a)
+                return QMessageBox.Yes
+            QMessageBox.question = staticmethod(_yes)
+            QInputDialog.getItem = staticmethod(lambda *a, **k: (game_name, True))
+            win.open_map()
+            pump(app)
+            check("Karte oeffnen (Spiel) mit Rueckfrage",
+                  questions and win.map_name == game_name and win._map_file is None
+                  and not win._map_name_pinned and not win.map_edited, win.map_name)
+
+        # 6) Karte oeffnen: .map-Datei waehlen.
+        from app.i18n import tr
+        QInputDialog.getItem = staticmethod(
+            lambda *a, **k: (tr("window.open_map_file_entry"), True))
+        QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(written), ""))
+        win.open_map()
+        pump(app)
+        check("Karte oeffnen (Datei)",
+              win.map_name == "meinekarte.map" and win._map_file == written
+              and win.map.to_bytes() == written.read_bytes(), win.map_name)
+    finally:
+        for (cls, attr), fn in saved_cls.items():
+            setattr(cls, attr, fn)
+        win.mission_folder, win.mission_name = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def check_world_map_clip(win, app) -> None:
     """Weltkarte (512 breit) mit dem Clip-Rechteck einer normalen Karte laden:
     der Editor repariert es, meldet es und schreibt die Karte beim Speichern
@@ -1856,6 +1978,7 @@ def run_checks(win, app) -> None:
     check_world_map_clip(win, app)
     check_status_and_overview(win, app)
     check_techtree(win, app)
+    check_map_menu(win, app)
     check_languages()
 
 

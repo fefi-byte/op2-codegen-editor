@@ -429,6 +429,8 @@ class NewMapPanel(QWidget):
             "volcanoes": [list(p) for p in getattr(win, "volcano_points", [])],
             "lava": [list(p) for p in getattr(win, "lava_fields", [])],
             "edited": getattr(win, "map_edited", False),
+            "map_file": getattr(win, "_map_file", None),
+            "pinned": getattr(win, "_map_name_pinned", False),
         }
         self._apply_template()
 
@@ -461,6 +463,8 @@ class NewMapPanel(QWidget):
             win.lava_fields = backup["lava"]
             win._rebuild_scene_from_map()
             win.map_edited = backup["edited"]
+            win._map_file = backup.get("map_file")
+            win._map_name_pinned = backup.get("pinned", False)
 
     # ------------------------------------------------------------------
     def _roll_seed(self):

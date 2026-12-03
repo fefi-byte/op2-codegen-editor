@@ -15,6 +15,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
   object list and never saved). Only the frame and label were removed on the next
   step. Now the whole preview follows the cursor and disappears with Esc or when
   leaving the placing mode.
+- **Mission settings no longer replace the open map** (editor#32): the settings
+  dialog had a map field listing only the game's maps. For an own map (e.g. a
+  freshly generated one) the current name was not in that list, so the field
+  fell back to its first entry, `Ashes.map`, and OK loaded it over the current
+  map. The field is gone; the mission always uses the map that is open.
 - **The mission's map now lies next to the built DLL** (editor#31): Build copied
   the mission DLL, op2ki.dll and the tech file to the output folder and to OPU,
   but not the map. A project saved outside the game (`missions/` in the editor)
@@ -33,6 +38,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
   as the mission's own map (the original stays untouched).
 
 ### Changed
+- **Maps are opened and saved via the File menu** (editor#32): *Open map…*
+  (a game map from a list or any `.map` file; asks before discarding map edits
+  and placed objects), *Save map* and *Save map as…* for the current map, also
+  a freshly generated one. Default is `<project>.map` in the project folder
+  (`OPU/base/maps/<project>`); stock maps of the game are never overwritten. A
+  name chosen with *Save map as…* is kept (`map_name_chosen` in the project
+  file). Projects stay compatible: the map was and is stored in `"map"`.
 - **New projects are saved under `<game>/OPU/base/maps/<project>`** (editor#31),
   one subfolder per project like the OPU maps (e.g. `AxensHome/mp6_01.map`), so
   map, tech file and mission sources sit inside the game. Without a game folder
