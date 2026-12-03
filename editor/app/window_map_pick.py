@@ -501,6 +501,35 @@ class _MapPickMixin:
                 self.conditions_panel.reload_current()
             else:
                 self.trigger_panel.refresh_actions(expand_index=action_index)
+        # Der Klick hat die Aktion geaendert (Gebaeude/Einheit gesetzt) --
+        # die gestrichelten Trigger-Objekte sofort nachziehen. Vorher
+        # erschienen sie erst nach dem naechsten _refresh_overview (z. B.
+        # Strg+Z), editor#34.
+        # The click changed the action (building/unit placed) -- redraw the
+        # dashed trigger objects right away. Before, they only showed up on
+        # the next _refresh_overview (e.g. Ctrl+Z), editor#34.
+        if hasattr(self, "_planned_items"):
+            self._redraw_planned_actions()
+
+    def _toggle_planned_actions(self, on):
+        """Ansicht-Menue: Trigger-Objekte (gestrichelt) ein-/ausblenden.
+        View menu: show/hide the dashed trigger objects."""
+        self._planned_visible = bool(on)
+        self._redraw_planned_actions()
+
+    def _planned_redraw_later(self):
+        """Formular-Aenderungen kommen pro Tastendruck/Spinbox-Schritt --
+        einmal gesammelt nach der Ereignisschleife neu zeichnen.
+        Form edits arrive per keystroke -- redraw once after the event loop."""
+        if getattr(self, "_planned_redraw_pending", False):
+            return
+        self._planned_redraw_pending = True
+
+        def run():
+            self._planned_redraw_pending = False
+            if hasattr(self, "_planned_items"):
+                self._redraw_planned_actions()
+        QTimer.singleShot(0, run)
 
     def _draw_action_building_preview(self, tx, ty):
         self._clear_action_preview()
@@ -571,6 +600,32 @@ class _MapPickMixin:
             self._pending_action_index = action_index
         self._redraw_planned_actions()
 
+    def _planned_trigger_tip(self, trigger) -> str:
+        """Tooltip-Kopf: Trigger-Name, Ausloeser (bei Zeit mit Marks) und
+        ob er beim Start oder erst zur Laufzeit entsteht.
+        Tooltip head: trigger name, condition (marks for time) and whether
+        it exists at start or only at runtime."""
+        cond = getattr(trigger, "condition", "")
+        cond_text = tr(f"trigger_conditions.{cond}") if cond else ""
+        if cond in ("time", "midas"):
+            cond_text = f"{cond_text}: {getattr(trigger, 'marks', '')}"
+        start = (tr("sum.trig_start") if getattr(trigger, "enabled_at_start", True)
+                 else tr("sum.trig_runtime"))
+        lines = [tr("map_overlay.planned_by_trigger", name=trigger.name)]
+        if cond_text:
+            lines.append(tr("map_overlay.planned_condition", cond=cond_text, start=start))
+        return "\n".join(lines)
+
+    def _planned_action_tip(self, trig_tip: str, action) -> str:
+        try:
+            from .summary import action_summary
+            summ = action_summary(action)
+        except Exception:          # Tooltip darf das Zeichnen nie kippen
+            summ = getattr(action, "kind", "")
+        return "\n".join([trig_tip,
+                          tr("map_overlay.planned_action", action=summ),
+                          tr("map_overlay.planned_not_start")])
+
     def _clear_planned_actions(self):
         for item in self._planned_items:
             self.scene.removeItem(item)
@@ -618,6 +673,8 @@ class _MapPickMixin:
         label name the owning trigger.
         """
         self._clear_planned_actions()
+        if not getattr(self, "_planned_visible", True):
+            return
 
         def walk(actions):
             for a in (actions or []):
@@ -629,8 +686,9 @@ class _MapPickMixin:
                 yield from walk(getattr(a, "hard_actions", None))
 
         for trigger in self.triggers:
-            tip = tr("map_overlay.planned_by_trigger", name=trigger.name)
+            trig_tip = self._planned_trigger_tip(trigger)
             for action in walk(trigger.actions):
+                tip = self._planned_action_tip(trig_tip, action)
                 if action.kind == "recordBuilding":
                     entries = list(getattr(action, "building_list", None) or [])
                     if not entries:
@@ -642,7 +700,7 @@ class _MapPickMixin:
                         self._add_planned_building(
                             int(e.get("x", 0)), int(e.get("y", 0)), bt,
                             QColor(255, 120, 255),
-                            tooltip=f"{tip}\n{bt}",
+                            tooltip=f"{tip}\n{tr('map_overlay.planned_object', type=short)}",
                             label=f"{trigger.name} · {short}")
                 elif action.kind == "createUnit":
                     entries = list(getattr(action, "unit_list", None) or [])
@@ -655,7 +713,7 @@ class _MapPickMixin:
                         short = ut[3:] if ut.startswith("map") else ut
                         self._add_planned_building(
                             int(e.get("x", 0)), int(e.get("y", 0)), ut,
-                            color, tooltip=f"{tip}\n{ut}",
+                            color, tooltip=f"{tip}\n{tr('map_overlay.planned_unit', type=short, p=int(getattr(action, 'player', 0)))}",
                             label=f"{trigger.name} · {short}")
                 elif action.kind == "recordTube":
                     entries = list(getattr(action, "tube_list", None) or [])

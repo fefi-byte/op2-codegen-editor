@@ -85,6 +85,13 @@ class _MenuMixin:
         self.group_overlay_action.setCheckable(True)
         self.group_overlay_action.toggled.connect(self._toggle_group_overlay)
         view_menu.addAction(self.group_overlay_action)
+        # Gebaeude/Einheiten aus Trigger-Aktionen (gestrichelt, editor#34).
+        # Buildings/units from trigger actions (dashed, editor#34).
+        self.planned_objects_action = QAction(tr("window.show_planned_objects"), self)
+        self.planned_objects_action.setCheckable(True)
+        self.planned_objects_action.setChecked(True)
+        self.planned_objects_action.toggled.connect(self._toggle_planned_actions)
+        view_menu.addAction(self.planned_objects_action)
         view_menu.addSeparator()
         # Zoom-Voreinstellungen; das Mausrad zoomt weiterhin frei.
         # Zoom presets; the mouse wheel still free-zooms.

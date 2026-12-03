@@ -471,6 +471,9 @@ class TriggerPanel(QWidget):
             "on_punkt_pick": self._point_pick,
             "on_area_preview": self._on_area_preview,
             "on_struktur": self._structure_changed,
+            # Feldaenderung (X/Y, Typ, Listen) -> gestrichelte Trigger-Objekte
+            # auf der Karte nachziehen (editor#34).
+            "on_action_changed": w._planned_redraw_later,
             "neu_aufbauen": self._actions_new_build,
             "variables": w.variables,
             "diff_values": self._diff_values(),

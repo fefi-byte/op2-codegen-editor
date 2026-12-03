@@ -998,6 +998,11 @@ class ActionCard(QFrame):
         # Live-update the area preview while the card is open
         if self._expanded:
             self._notify_area_preview(self.a)
+        # Gestrichelte Trigger-Objekte auf der Karte nachziehen (editor#34).
+        # Redraw the dashed trigger objects on the map (editor#34).
+        cb = self.ctx.get("on_action_changed") if isinstance(self.ctx, dict) else None
+        if callable(cb):
+            cb()
 
     def _on_pick(self, field: str):
         cb = self.ctx.get("on_map_pick") if isinstance(self.ctx, dict) else None

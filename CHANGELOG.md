@@ -8,6 +8,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **Buildings and units placed in a trigger show up right away, dashed**
+  (editor#34): picking the position of a "create building/unit" action on the
+  map changed the action, but the map was not redrawn, so the object only
+  appeared after the next full refresh (e.g. Ctrl+Z, which did not undo the
+  trigger placement but only redrew). The dashed trigger objects are now
+  redrawn after every map pick and after every edit in the action card (X/Y,
+  type, lists). Their tooltip names the trigger, its condition (with the time
+  for time triggers), start/runtime, the action and the object, and says it is
+  created in game only. View menu: "Show trigger objects (dashed)" hides them.
+  They are never stored as start objects.
 - **Placing: the preview no longer leaves a trail of buildings** (editor#33):
   while placing a structure, every mouse step left the preview's half-transparent
   building image and bulldozed ground behind, so moving the mouse around a spot

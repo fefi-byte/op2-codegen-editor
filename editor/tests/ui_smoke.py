@@ -347,6 +347,97 @@ def check_trigger_panel(win, app) -> None:
     tp._set_form_enabled(True)
 
 
+def check_trigger_planned_objects(win, app) -> None:
+    """Gebaeude/Einheiten aus Trigger-Aktionen erscheinen sofort nach dem
+    Klick gestrichelt auf der Karte, mit Tooltip zum Trigger, sind
+    ausblendbar und landen nie in der Startaufstellung (editor#34: das
+    Gebaeude erschien erst nach Strg+Z).
+
+    Buildings/units from trigger actions show up dashed right after the
+    click, with a trigger tooltip, can be hidden and never become start
+    objects (editor#34)."""
+    from mission_model import TriggerAction, TriggerDef
+    from app.common import SCENE_TILE
+
+    tp = win.trigger_panel
+    win.edit_triggers()
+    win.triggers.append(TriggerDef(name="PlanTrigger", condition="time", marks=42))
+    tp.load()
+    tp._select_idx(len(win.triggers) - 1)
+    pump(app)
+    t = win.triggers[-1]
+    rb = TriggerAction(kind="recordBuilding", building_type="mapAgridome", x=0, y=0)
+    cu = TriggerAction(kind="createUnit", unit_type="mapLynx", player=1)
+    t.actions += [rb, cu]
+    tp.refresh_actions()
+    pump(app)
+    win._redraw_planned_actions()
+    objects_before = len(win.objects)
+
+    def tips():
+        return [it.toolTip() for it in win._planned_items if it.toolTip()]
+
+    # 1) Gebaeude ueber den Karten-Pick der Aktionskarte setzen
+    tp._on_action_map_pick(rb, "primary")
+    pump(app)
+    win._on_tile_hover(30, 30)
+    pump(app, 5)
+    check("Trigger-Gebaeude: Vorschau am Mauszeiger",
+          len(win._action_preview_items) > 0)
+    win.on_place(30, 30)
+    pump(app, 5)
+    check("Trigger-Gebaeude: Position gesetzt", (rb.x, rb.y) == (30, 30), f"({rb.x},{rb.y})")
+    def centre_x(name):
+        r = [it for it in win._planned_items
+             if name in it.toolTip() and hasattr(it, "rect")]
+        return r[0].rect().center().x() / SCENE_TILE if r else None
+    # Vorher stand das Gebaeude bei (0,0) und blieb dort bis zum naechsten
+    # Neuzeichnen stehen. / It used to stay at (0,0) until the next redraw.
+    cx = centre_x("Agridome")
+    check("Trigger-Gebaeude sofort gestrichelt an neuer Stelle",
+          cx is not None and 28 <= cx <= 32, f"x={cx}")
+    check("Trigger-Gebaeude: Vorschau nach dem Klick weg", not win._action_preview_items)
+    tip = next((x for x in tips() if "Agridome" in x), "")
+    check("Tooltip nennt Trigger und Ausloeser",
+          "PlanTrigger" in tip and "42" in tip, repr(tip))
+    check("Trigger-Gebaeude ist kein Startobjekt", len(win.objects) == objects_before)
+
+    # 2) Einheit ueber den Pick setzen (landet in unit_list)
+    tp._on_action_map_pick(cu, "primary")
+    pump(app)
+    win.on_place(36, 31)
+    pump(app, 5)
+    ux = centre_x("Lynx")
+    check("Trigger-Einheit sofort gestrichelt an neuer Stelle",
+          ux is not None and 35 <= ux <= 38, f"x={ux}")
+    check("Trigger-Einheit ist kein Startobjekt", len(win.objects) == objects_before)
+
+    # 3) Ansicht-Menue blendet aus und wieder ein
+    win.planned_objects_action.setChecked(False)
+    pump(app)
+    check("Ansicht: Trigger-Objekte ausblendbar", not win._planned_items)
+    win.planned_objects_action.setChecked(True)
+    pump(app)
+    check("Ansicht: Trigger-Objekte wieder an", len(tips()) >= 2)
+
+    # 4) Formular-Aenderung (Koordinate) zieht die Zeichnung nach
+    rb.x = 50
+    win._planned_redraw_later()
+    pump(app, 5)
+    rects = [it for it in win._planned_items
+             if "Agridome" in it.toolTip() and hasattr(it, "rect")]
+    check("Formular-Aenderung verschiebt das gestrichelte Gebaeude",
+          bool(rects) and rects[0].rect().center().x() > 45 * SCENE_TILE,
+          str([r.rect() for r in rects][:1]))
+
+    del win.triggers[-1]
+    tp.load()
+    win._refresh_overview()
+    pump(app)
+    check("Trigger weg -> keine Trigger-Objekte mehr",
+          not any("PlanTrigger" in x for x in tips()))
+
+
 def check_groups_panel(win, app) -> None:
     win.edit_groups()
     pump(app)
@@ -1964,6 +2055,7 @@ def run_checks(win, app) -> None:
     check_placement_hover_trail(win, app)
     check_placement_persistence(win, app)
     check_trigger_panel(win, app)
+    check_trigger_planned_objects(win, app)
     check_groups_panel(win, app)
     check_terrain(win, app)
     check_terrain_strokes(win, app)
