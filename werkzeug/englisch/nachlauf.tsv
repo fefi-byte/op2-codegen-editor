@@ -1,0 +1,5 @@
+# Nachlauf: woertliche Ersetzungen nach dem Umschreiben -- Python-Code in Strings (python -c ...) und Stellen, an denen String-Schluessel zu Feldnamen werden.
+# datei<TAB>alt<TAB>neu
+mapview/tests/mapgen_test.py	maplib.generieren(	maplib.generate_map(
+mapview/tests/mapgen_test.py	maplib.verfuegbar()	maplib.is_available()
+editor/app/panels/newmap_panel.py	**{k: r.value() / 100.0 for k, r in self.deco.items()},	**{{"krater": "crater", "risse": "cracks", "truemmer": "rubble"}[k]: r.value() / 100.0 for k, r in self.deco.items()},
