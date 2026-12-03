@@ -15,35 +15,35 @@ import sys
 from pathlib import Path
 
 GOG = Path(r"C:\Program Files (x86)\GOG Galaxy\Games\Outpost 2")
-_WURZEL = Path(__file__).resolve().parent.parent
+_ROOT = Path(__file__).resolve().parent.parent
 
 
-def spielordner() -> Path:
-    kandidaten = []
+def game_folder() -> Path:
+    candidates = []
     if os.environ.get("OP2_GAME"):
-        kandidaten.append(Path(os.environ["OP2_GAME"]))
+        candidates.append(Path(os.environ["OP2_GAME"]))
     try:
-        sys.path.insert(0, str(_WURZEL / "codegen"))
+        sys.path.insert(0, str(_ROOT / "codegen"))
         import appconfig
         p = str(appconfig.game_path())
         if p and p != ".":
-            kandidaten.append(Path(p))
+            candidates.append(Path(p))
     except Exception as e:                       # config fehlt/kaputt
         print(f"spielpfad: config.ini nicht lesbar ({e})", file=sys.stderr)
-    kandidaten.append(GOG)
-    for k in kandidaten:
+    candidates.append(GOG)
+    for k in candidates:
         if (k / "maps.vol").exists() or (k / "OPU").exists():
             return k
-    return kandidaten[0]
+    return candidates[0]
 
 
-def karte_lesen(name: str) -> bytes | None:
+def map_read(name: str) -> bytes | None:
     """Eine Originalkarte als Bytes -- lose Datei oder aus `maps.vol`."""
-    ordner = spielordner()
-    lose = next(ordner.rglob(name), None) if ordner.exists() else None
+    folder_ = game_folder()
+    lose = next(folder_.rglob(name), None) if folder_.exists() else None
     if lose is not None:
         return lose.read_bytes()
-    vol = ordner / "maps.vol"
+    vol = folder_ / "maps.vol"
     if vol.exists():
         from vol import VolFile
         try:

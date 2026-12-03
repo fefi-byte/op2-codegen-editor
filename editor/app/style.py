@@ -64,7 +64,7 @@ ACTION_SECTION_COLOR = YELLOW
 
 # Farbmarken fuer Trigger in der Gliederung (Schluessel bleibt in der Datei).
 # Colour tags for triggers in the outline (the key is stored in the file).
-TRIGGER_FARBEN = {
+TRIGGER_COLORS = {
     "red": "#f38ba8", "orange": "#fab387", "yellow": "#f9e2af",
     "green": "#a6e3a1", "blue": "#89b4fa", "purple": "#cba6f7", "grey": "#7f849c",
 }
@@ -76,7 +76,7 @@ def _hex_to_rgb(hex_color: str) -> tuple[int, int, int]:
 
 
 def tint_stylesheet(color: str, *, border_px: int = 2, alpha: int = 140,
-                    objekt: str | None = None) -> str:
+                    obj: str | None = None) -> str:
     """Nur eine Umrandung in `color` (kein Flaechenhintergrund) -- `alpha`
     (0-255) blasst den Rand ab, damit er nicht zu grell wirkt.
 
@@ -85,7 +85,7 @@ def tint_stylesheet(color: str, *, border_px: int = 2, alpha: int = 140,
     `objekt`: outline only the frame with this objectName; otherwise every
     child QFrame, including every QLabel, inherits the border."""
     r, g, b = _hex_to_rgb(color)
-    sel = f"QFrame#{objekt}" if objekt else "QFrame"
+    sel = f"QFrame#{obj}" if obj else "QFrame"
     return (
         sel + " {"
         f" border: {border_px}px solid rgba({r}, {g}, {b}, {alpha});"

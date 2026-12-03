@@ -23,17 +23,17 @@ from celltypes import (
     speed_class,
 )
 from tileset import TILE, load_tileset
-from .boeden import boeden
-from .paint_layers import PaintLayers, B_ERDE, B_VULKAN, B_KLIPPE
-from .panels.terrain_panel import PUNKT_PINSEL, MODUS_KACHELN
+from .grounds import grounds
+from .paint_layers import PaintLayers, B_EARTH, B_VOLCANO, B_CLIFF
+from .panels.terrain_panel import POINT_BRUSH, MODE_TILES
 
 # Live-Vorschau der Klippe: so lange muss die Maus stillstehen, bevor
 # gerechnet wird. Der Loeser braucht im Median gut 20 ms; ohne Pause wuerde
 # jede Mausbewegung eine Rechnung anstossen, die beim naechsten Pixel schon
 # veraltet ist.
 # Live cliff preview: the mouse has to rest this long before computing.
-KLIPPEN_LIVE_VERZOEGERUNG = 60      # ms
-KLIPPEN_LIVE_DECKKRAFT = 0.85
+CLIFFS_LIVE_DELAY = 60      # ms
+CLIFFS_LIVE_OPACITY = 0.85
 
 # Farben des Befahrbarkeits-Overlays je Geschwindigkeitsklasse.
 # Colors of the passability overlay per speed class.
@@ -49,7 +49,7 @@ OVERLAY_ALPHA = 75             # war 110: zu bunt, die Kacheln verschwanden
 
 # Bis zu dieser Pinselgroesse wird waehrend des Ziehens live gerechnet.
 # Up to this brush size the tiles are computed live while dragging.
-LIVE_GRENZE = 21
+LIVE_LIMIT = 21
 
 
 class TerrainEdit:
@@ -93,18 +93,18 @@ class _TerrainMixin:
 
     def _init_terrain(self):
         self._terrain_active = False
-        self._strich_rechteck = None
-        self._strich_offen = False
-        self._klippen_punkte = []
-        self._klippen_items = []
-        self._klippen_live_items = []
-        self._klippen_live_ziel = None
-        self._klippen_live_schluessel = None
-        self._klippen_live_timer = QTimer(self)
-        self._klippen_live_timer.setSingleShot(True)
-        self._klippen_live_timer.setInterval(KLIPPEN_LIVE_VERZOEGERUNG)
-        self._klippen_live_timer.timeout.connect(self._klippen_live_rechnen)
-        self._klick_neu = False
+        self._stroke_rect = None
+        self._stroke_open = False
+        self._cliffs_points = []
+        self._cliffs_items = []
+        self._cliffs_live_items = []
+        self._cliffs_live_target = None
+        self._cliffs_live_key = None
+        self._cliffs_live_timer = QTimer(self)
+        self._cliffs_live_timer.setSingleShot(True)
+        self._cliffs_live_timer.setInterval(CLIFFS_LIVE_DELAY)
+        self._cliffs_live_timer.timeout.connect(self._cliffs_live_compute)
+        self._click_new = False
         self._terrain_brush = 1
         self._overlay_enabled = False
         self._overlay_mode = "speed"
@@ -137,7 +137,7 @@ class _TerrainMixin:
         self._terrain_active = on
         self.view.terrain_paint_enabled = on
         if not on:
-            self._klippen_live_weg()
+            self._cliffs_live_path()
         if on:
             # Platzier- und Auswahlzustand merken und beim Verlassen
             # wiederherstellen -- sonst ist nach einem Besuch im Gelaende-Tab
@@ -160,9 +160,9 @@ class _TerrainMixin:
             self._clear_terrain_preview()
             if self._placement_was_active:
                 self._activate_placement()
-        self._gelaende_banner_aktualisieren()
+        self._terrain_banner_update()
 
-    def _gelaende_banner_aktualisieren(self):
+    def _terrain_banner_update(self):
         """Ein Schild oben links auf der Karte, solange Gelaende gemalt wird.
 
         Ob man gerade Gelaende veraendert oder Objekte setzt, war nur an der
@@ -170,7 +170,7 @@ class _TerrainMixin:
         A badge in the map's top-left corner while terrain is being painted,
         naming the brush.
         """
-        banner = getattr(self.view, "_gelaende_banner", None)
+        banner = getattr(self.view, "_terrain_banner", None)
         if not self._terrain_active:
             if banner is not None:
                 banner.hide()
@@ -184,17 +184,17 @@ class _TerrainMixin:
                 " border-radius: 4px; }")
             banner.setAttribute(Qt.WA_TransparentForMouseEvents, True)
             banner.move(12, 12)
-            self.view._gelaende_banner = banner
-        pinsel = self.terrain_panel.selected_brush()
-        if self.terrain_panel.modus() == MODUS_KACHELN:
-            s = self.terrain_panel.kachel_stempel()
-            name = s.anzeigename if s is not None else tr("tiles.none_short")
-            if getattr(self, "_paket_rahmen_an", False):
+            self.view._terrain_banner = banner
+        brush_ = self.terrain_panel.selected_brush()
+        if self.terrain_panel.mode_() == MODE_TILES:
+            s = self.terrain_panel.tile_stamp()
+            name = s.display_name if s is not None else tr("tiles.none_short")
+            if getattr(self, "_package_frame_on", False):
                 name = tr("tiles.banner_frame")
             banner.setText(tr("window.tiles_banner", name=name))
         else:
             banner.setText(tr("window.terrain_banner",
-                              brush=tr(f"terrain.brush_{pinsel}")))
+                              brush=tr(f"terrain.brush_{brush_}")))
         banner.adjustSize()
         banner.show()
         banner.raise_()
@@ -252,25 +252,25 @@ class _TerrainMixin:
         # CONTENT. "New map" writes into the same Op2Map object, so the identity
         # check passed and the brush then worked with the height and biome
         # layers of the OLD map, producing complete nonsense while painting.
-        marke = (id(self.map), len(self.map.tiles),
+        mark = (id(self.map), len(self.map.tiles),
                  int(sum(self.map.tiles[::97])))
-        ebenen = self._layers
-        if (ebenen is None or ebenen.map is not self.map
-                or self._layers_marke != marke):
+        layers = self._layers
+        if (layers is None or layers.map is not self.map
+                or self._layers_mark != mark):
             # Ohne OP2MappingLib gibt es keine Malebenen: melden statt malen.
             # Without OP2MappingLib there are no paint layers: report it.
             try:
-                ebenen = PaintLayers(self.map)
+                layers = PaintLayers(self.map)
             except RuntimeError as e:
                 self._layers = None
                 self.statusBar().showMessage(str(e))
-                if not getattr(self, "_maplib_fehlt_gemeldet", False):
-                    self._maplib_fehlt_gemeldet = True
+                if not getattr(self, "_maplib_missing_reported", False):
+                    self._maplib_missing_reported = True
                     QMessageBox.warning(self, tr("terrain.maplib_fehlt_titel"), str(e))
                 return None
-            self._layers = ebenen
-            self._layers_marke = marke
-        return ebenen
+            self._layers = layers
+            self._layers_mark = mark
+        return layers
 
     def _terrain_cells(self, tx: int, ty: int) -> list[tuple[int, int]]:
         """Zellen unter dem Pinsel -> [(x, y)].
@@ -284,81 +284,81 @@ class _TerrainMixin:
         """
         if self.map is None or not hasattr(self, "terrain_panel"):
             return []
-        if self.terrain_panel.selected_brush() in PUNKT_PINSEL:
+        if self.terrain_panel.selected_brush() in POINT_BRUSH:
             return [(tx, ty)]
         r = self.terrain_panel.brush_radius()
-        halb = r // 2
-        zellen = []
-        for dy in range(-halb, halb + 1):
-            for dx in range(-halb, halb + 1):
-                if dx * dx + dy * dy > (halb + 0.5) ** 2:
+        half = r // 2
+        cell_list = []
+        for dy in range(-half, half + 1):
+            for dx in range(-half, half + 1):
+                if dx * dx + dy * dy > (half + 0.5) ** 2:
                     continue
                 x, y = tx + dx, ty + dy
                 if 0 <= x < self.map.width and 0 <= y < self.map.height:
-                    zellen.append((x, y))
-        return zellen or [(tx, ty)]
+                    cell_list.append((x, y))
+        return cell_list or [(tx, ty)]
 
-    def _pinsel_name(self) -> str:
+    def _brush_name(self) -> str:
         return tr("terrain.brush_" + self.terrain_panel.selected_brush())
 
-    def _terrain_strich_beginnen(self):
+    def _terrain_stroke_begin(self):
         """Anfang eines Pinselstrichs."""
-        self._strich_rechteck = None
-        self._strich_rueck = []
-        self._strich_offen = True
-        self._kachel_letzt = None
-        if self.terrain_panel.modus() == MODUS_KACHELN:
-            if getattr(self, "_paket_rahmen_an", False):
-                self._paket_rahmen_start = None
+        self._stroke_rect = None
+        self._stroke_back = []
+        self._stroke_open = True
+        self._tile_last = None
+        if self.terrain_panel.mode_() == MODE_TILES:
+            if getattr(self, "_package_frame_on", False):
+                self._package_frame_start = None
             return
-        ebenen = self._paint_layers()
-        if ebenen is not None:
-            ebenen.strich_beginnen()
+        layers = self._paint_layers()
+        if layers is not None:
+            layers.stroke_begin()
         # Nur der erste Aufruf eines Strichs zaehlt als Klick. Der
         # Klippenpinsel setzt sonst bei jeder Mausbewegung einen Punkt.
         # Only a stroke's first call counts as a click, otherwise the cliff
         # brush would add a point on every mouse move.
-        self._klick_neu = True
+        self._click_new = True
 
-    def _terrain_strich_abschliessen(self):
+    def _terrain_stroke_finish(self):
         """Ende des Strichs: einmal rechnen und alles auf einmal setzen."""
-        if self.terrain_panel.modus() == MODUS_KACHELN:
-            if getattr(self, "_paket_rahmen_an", False):
-                self._strich_offen = False
-                if getattr(self, "_paket_rahmen_start", None) is not None:
-                    self._paket_rahmen_fertig(*self._paket_rahmen_ende)
+        if self.terrain_panel.mode_() == MODE_TILES:
+            if getattr(self, "_package_frame_on", False):
+                self._stroke_open = False
+                if getattr(self, "_package_frame_start", None) is not None:
+                    self._package_frame_done(*self._package_frame_end)
                 return
-            self._strich_offen = False
-            self._kachel_letzt = None
-            gesammelt, self._strich_rueck = self._strich_rueck, []
-            if gesammelt:
-                s = self.terrain_panel.kachel_stempel()
-                was = s.name if s is not None and not s.einzeln else tr("tiles.undo_single")
-                self._push_undo("terrain", TerrainEdit(gesammelt, was))
+            self._stroke_open = False
+            self._tile_last = None
+            collected, self._stroke_back = self._stroke_back, []
+            if collected:
+                s = self.terrain_panel.tile_stamp()
+                was = s.name if s is not None and not s.single else tr("tiles.undo_single")
+                self._push_undo("terrain", TerrainEdit(collected, was))
             return
-        rechteck = self._strich_rechteck
-        gesammelt = self._strich_rueck
-        self._strich_rechteck = None
-        self._strich_rueck = []
-        self._strich_offen = False
-        ebenen = self._paint_layers()
-        if rechteck is None:
+        rect_ = self._stroke_rect
+        collected = self._stroke_back
+        self._stroke_rect = None
+        self._stroke_back = []
+        self._stroke_open = False
+        layers = self._paint_layers()
+        if rect_ is None:
             # Live gerechnet -- nur noch den gesammelten Strich in die
             # Rueckgaengig-Kette legen.
             # Computed live -- only the collected stroke still goes into the
             # undo chain.
-            if ebenen is not None:
-                gesammelt = self._rand_nachziehen(ebenen, gesammelt)
-            if gesammelt:
-                self._push_undo("terrain", TerrainEdit(gesammelt, self._pinsel_name()))
+            if layers is not None:
+                collected = self._edge_follow_up(layers, collected)
+            if collected:
+                self._push_undo("terrain", TerrainEdit(collected, self._brush_name()))
             return
-        if ebenen is None:
+        if layers is None:
             return
         from PySide6.QtWidgets import QApplication
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            aenderungen = ebenen.synth_region(rechteck)
-            self._terrain_uebernehmen(aenderungen, tr("terrain.brush_"
+            change_list = layers.synth_region(rect_)
+            self._terrain_adopt(change_list, tr("terrain.brush_"
                                                       + self.terrain_panel.selected_brush()))
         finally:
             QApplication.restoreOverrideCursor()
@@ -370,57 +370,57 @@ class _TerrainMixin:
             # cell ever painted would stay excluded from the blend zone.
             # Afterwards recompute the area once without protection so the
             # border gets a transition tile on its inner side as well.
-            rest = self._rand_nachziehen(ebenen, [])
+            rest = self._edge_follow_up(layers, [])
             if rest:
                 # Rand und geschlossene Klippenenden ebenfalls rueckgaengig
                 # machbar -- bisher fielen sie aus der Kette.
                 self._push_undo("terrain", TerrainEdit(rest, tr("window.verlauf_rand")))
 
-    def _rand_nachziehen(self, ebenen, gesammelt):
+    def _edge_follow_up(self, layers, collected):
         """Nach dem Strich einmal ohne Schutz rechnen -- fuer die Innenkante."""
-        bereich = ebenen.strich_beenden()
-        if bereich is None:
-            return gesammelt
+        area = layers.stroke_finish()
+        if area is None:
+            return collected
         # Hat der Strich eine Klippe durchschnitten, die Enden ZUERST
         # schliessen -- das Nachrechnen des Rands richtet dann auch den Boden an
         # den neuen Enden mit aus.
         # If the stroke cut through a cliff, close the ends BEFORE recomputing
         # the rim, which then also fixes the ground at the new ends.
-        schnitt, schnitt_bereich = ebenen.klippen_schnitte_schliessen()
-        if schnitt:
-            gesammelt = self._aenderungen_schreiben(schnitt, gesammelt)
-            bx0, by0, bx1, by1 = bereich
-            sx0, sy0, sx1, sy1 = schnitt_bereich
-            bereich = (min(bx0, sx0), min(by0, sy0), max(bx1, sx1), max(by1, sy1))
-        aenderungen = ebenen.synth_region(bereich)
-        if not aenderungen:
-            return gesammelt
-        for x, y, kachel, zelltyp in aenderungen:
+        cut, cut_area = layers.cliffs_cuts_close()
+        if cut:
+            collected = self._changes_write(cut, collected)
+            bx0, by0, bx1, by1 = area
+            sx0, sy0, sx1, sy1 = cut_area
+            area = (min(bx0, sx0), min(by0, sy0), max(bx1, sx1), max(by1, sy1))
+        change_list = layers.synth_region(area)
+        if not change_list:
+            return collected
+        for x, y, tile, cell_type in change_list:
             i = self.map.tile_index(x, y)
-            alt = self.map.tiles[i]
-            self.map.set_tile(x, y, kachel, zelltyp)
-            if self.map.tiles[i] != alt:
-                gesammelt = list(gesammelt) + [(i, alt, self.map.tiles[i])]
-        coords = [(x, y) for x, y, _, _ in aenderungen]
+            old_value = self.map.tiles[i]
+            self.map.set_tile(x, y, tile, cell_type)
+            if self.map.tiles[i] != old_value:
+                collected = list(collected) + [(i, old_value, self.map.tiles[i])]
+        coords = [(x, y) for x, y, _, _ in change_list]
         self._repaint_tiles(coords)
         self._patch_cells(coords)
         self._refresh_terrain_overlay()
-        return gesammelt
+        return collected
 
-    def _aenderungen_schreiben(self, aenderungen, gesammelt):
+    def _changes_write(self, change_list, collected):
         """Kacheln in die Karte schreiben, zeichnen, Rueckgaengig-Daten sammeln."""
-        for x, y, kachel, zelltyp in aenderungen:
+        for x, y, tile, cell_type in change_list:
             i = self.map.tile_index(x, y)
-            alt = self.map.tiles[i]
-            self.map.set_tile(x, y, kachel, zelltyp)
-            if self.map.tiles[i] != alt:
-                gesammelt = list(gesammelt) + [(i, alt, self.map.tiles[i])]
-        coords = [(x, y) for x, y, _, _ in aenderungen]
+            old_value = self.map.tiles[i]
+            self.map.set_tile(x, y, tile, cell_type)
+            if self.map.tiles[i] != old_value:
+                collected = list(collected) + [(i, old_value, self.map.tiles[i])]
+        coords = [(x, y) for x, y, _, _ in change_list]
         self._repaint_tiles(coords)
         self._patch_cells(coords)
-        return gesammelt
+        return collected
 
-    def _uebergaenge_aufraeumen(self):
+    def _transitions_cleanup(self):
         """Alle Uebergangskacheln der Karte neu bestimmen.
 
         Nuetzlich nach dem Laden einer fremden Karte oder nach vielen
@@ -433,43 +433,43 @@ class _TerrainMixin:
         tile from the family field and replaces those sitting where there is no
         border at all with pure ground.
         """
-        ebenen = self._paint_layers()
-        if ebenen is None:
+        layers = self._paint_layers()
+        if layers is None:
             return
-        aenderungen = ebenen.uebergaenge_aufraeumen()
-        self._terrain_uebernehmen(aenderungen, tr("terrain.btn_aufraeumen"))
+        change_list = layers.transitions_cleanup()
+        self._terrain_adopt(change_list, tr("terrain.btn_aufraeumen"))
         self.statusBar().showMessage(
-            tr("terrain.aufgeraeumt", n=len(aenderungen)), 4000)
+            tr("terrain.aufgeraeumt", n=len(change_list)), 4000)
 
-    def _terrain_uebernehmen(self, aenderungen, was: str, sammeln: bool = False):
+    def _terrain_adopt(self, change_list, was: str, collect: bool = False):
         """Berechnete Kacheln setzen, zeichnen und in die Rueckgaengig-Kette."""
-        if not aenderungen:
+        if not change_list:
             self._refresh_terrain_overlay()
             return
-        rueck: list[tuple[int, int, int]] = []
-        for x, y, kachel, zelltyp in aenderungen:
+        back: list[tuple[int, int, int]] = []
+        for x, y, tile, cell_type in change_list:
             i = self.map.tile_index(x, y)
-            alt = self.map.tiles[i]
-            self.map.set_tile(x, y, kachel, zelltyp)
-            if self.map.tiles[i] != alt:
-                rueck.append((i, alt, self.map.tiles[i]))
-        coords = [(x, y) for x, y, _, _ in aenderungen]
+            old_value = self.map.tiles[i]
+            self.map.set_tile(x, y, tile, cell_type)
+            if self.map.tiles[i] != old_value:
+                back.append((i, old_value, self.map.tiles[i]))
+        coords = [(x, y) for x, y, _, _ in change_list]
         self._repaint_tiles(coords)
         self._patch_cells(coords)
-        if not rueck:
+        if not back:
             return
         self._mark_map_edited()
-        if sammeln:
+        if collect:
             # Waehrend eines Strichs sammeln -- sonst entstuende je
             # Mausschritt ein eigener Rueckgaengig-Eintrag.
             # Collect during a stroke, otherwise every mouse step would produce
             # its own undo entry.
-            self._strich_rueck = self._strich_rueck + rueck
+            self._stroke_back = self._stroke_back + back
         else:
-            self._push_undo("terrain", TerrainEdit(rueck, was))
+            self._push_undo("terrain", TerrainEdit(back, was))
         self._refresh_terrain_overlay()
         self.statusBar().showMessage(
-            tr("terrain.status_painted", brush=was, n=len(rueck)))
+            tr("terrain.status_painted", brush=was, n=len(back)))
 
     def _terrain_stamp(self, tx: int, ty: int):
         """Pinselstrich: Absicht in die Ebenen malen, Kacheln neu ableiten.
@@ -485,33 +485,33 @@ class _TerrainMixin:
         # Unter einer groben Karte (Neue Karte rechnet noch) liegt die alte,
         # unsichtbare Karte -- dort nicht malen (editor#19).
         # Under a rough map the old, hidden map lies -- don't paint there.
-        if getattr(self, "_grobe_karte", None) is not None:
+        if getattr(self, "_coarse_map", None) is not None:
             self.statusBar().showMessage(tr("newmap.grob_nicht_malen"))
             return
-        if self.terrain_panel.modus() == MODUS_KACHELN:
-            if getattr(self, "_paket_rahmen_an", False):
-                if self._paket_rahmen_start is None:
-                    self._paket_rahmen_start = (tx, ty)
-                self._paket_rahmen_ende = (tx, ty)
-                self._paket_rahmen_zeichnen(tx, ty)
+        if self.terrain_panel.mode_() == MODE_TILES:
+            if getattr(self, "_package_frame_on", False):
+                if self._package_frame_start is None:
+                    self._package_frame_start = (tx, ty)
+                self._package_frame_end = (tx, ty)
+                self._package_frame_draw(tx, ty)
                 return
-            self._kachel_setzen(tx, ty)
+            self._tile_set(tx, ty)
             return
-        ebenen = self._paint_layers()
-        if ebenen is None:
+        layers = self._paint_layers()
+        if layers is None:
             return
-        zellen = self._terrain_cells(tx, ty)
-        if not zellen:
+        cell_list = self._terrain_cells(tx, ty)
+        if not cell_list:
             return
         brush = self.terrain_panel.selected_brush()
-        if brush == B_KLIPPE:
-            self._klippe_punkt(tx, ty)
+        if brush == B_CLIFF:
+            self._cliff_point(tx, ty)
             return
-        rechteck = ebenen.male(brush, zellen)
-        if rechteck is None:
+        rect_ = layers.male(brush, cell_list)
+        if rect_ is None:
             return
-        if brush == B_VULKAN:
-            self._stempel_vulkan(rechteck, ebenen)
+        if brush == B_VOLCANO:
+            self._stamp_volcano(rect_, layers)
 
         # Waehrend des Ziehens nur die Ebenen malen und den Bereich merken.
         # Das Ableiten der Kacheln dauert bei grossem Pinsel ueber eine
@@ -521,7 +521,7 @@ class _TerrainMixin:
         # Deriving the tiles takes over a second with a large brush -- doing
         # that on every mouse move would be unusable. It is computed once on
         # release.
-        if self._strich_offen:
+        if self._stroke_open:
             # Kleiner Pinsel rechnet live mit, grosser sammelt. Gemessen
             # braucht ein Strich beim Ziehen 51 ms bei Pinsel 11 und 114 ms
             # bei 21 -- darueber ruckelt es sichtbar, also wird dann erst beim
@@ -529,43 +529,43 @@ class _TerrainMixin:
             # A small brush computes live, a large one collects. Measured, a
             # drag step takes 51 ms at brush 11 and 114 ms at 21 -- above that
             # it stutters visibly, so it is computed on release instead.
-            if self.terrain_panel.brush_radius() > LIVE_GRENZE:
-                vorher = self._strich_rechteck
-                if vorher is None:
-                    self._strich_rechteck = tuple(rechteck)
+            if self.terrain_panel.brush_radius() > LIVE_LIMIT:
+                previous_ = self._stroke_rect
+                if previous_ is None:
+                    self._stroke_rect = tuple(rect_)
                 else:
-                    a, b, c, d = vorher
-                    self._strich_rechteck = (min(a, rechteck[0]), min(b, rechteck[1]),
-                                             max(c, rechteck[2]), max(d, rechteck[3]))
+                    a, b, c, d = previous_
+                    self._stroke_rect = (min(a, rect_[0]), min(b, rect_[1]),
+                                             max(c, rect_[2]), max(d, rect_[3]))
                 self._update_terrain_preview(tx, ty)
                 return
-            self._terrain_uebernehmen(ebenen.synth_region(rechteck),
-                                      tr(f"terrain.brush_{brush}"), sammeln=True)
+            self._terrain_adopt(layers.synth_region(rect_),
+                                      tr(f"terrain.brush_{brush}"), collect=True)
             self._update_terrain_preview(tx, ty)
             return
-        aenderungen = ebenen.synth_region(rechteck)
-        ebenen.strich_beenden()
-        if not aenderungen:
+        change_list = layers.synth_region(rect_)
+        layers.stroke_finish()
+        if not change_list:
             self._refresh_terrain_overlay()
             return
-        rueck: list[tuple[int, int, int]] = []
-        for x, y, kachel, zelltyp in aenderungen:
+        back: list[tuple[int, int, int]] = []
+        for x, y, tile, cell_type in change_list:
             i = self.map.tile_index(x, y)
-            alt = self.map.tiles[i]
-            self.map.set_tile(x, y, kachel, zelltyp)
-            if self.map.tiles[i] != alt:
-                rueck.append((i, alt, self.map.tiles[i]))
-        coords = [(x, y) for x, y, _, _ in aenderungen]
+            old_value = self.map.tiles[i]
+            self.map.set_tile(x, y, tile, cell_type)
+            if self.map.tiles[i] != old_value:
+                back.append((i, old_value, self.map.tiles[i]))
+        coords = [(x, y) for x, y, _, _ in change_list]
         self._repaint_tiles(coords)
         self._patch_cells(coords)
-        if not rueck:
+        if not back:
             return
         self._mark_map_edited()
-        self._push_undo("terrain", TerrainEdit(rueck, self._pinsel_name()))
+        self._push_undo("terrain", TerrainEdit(back, self._brush_name()))
         self._refresh_terrain_overlay()
         self.statusBar().showMessage(
             tr("terrain.status_painted", brush=tr(f"terrain.brush_{brush}"),
-               n=len(rueck)))
+               n=len(back)))
 
     # ------------------------------------------------------------------
     # Klippenlinie / cliff line
@@ -573,11 +573,11 @@ class _TerrainMixin:
     # ------------------------------------------------------------------
     # Live-Vorschau der Klippe / live cliff preview
 
-    def _stempel_vulkan(self, rechteck, ebenen):
+    def _stamp_volcano(self, rect_, layers):
         """Vulkanstempel setzen -- der ist ein festes Bauteil, keine Flaeche."""
         import numpy as np
-        mx = (rechteck[0] + rechteck[2]) // 2
-        my = (rechteck[1] + rechteck[3]) // 2
+        mx = (rect_[0] + rect_[2]) // 2
+        my = (rect_[1] + rect_[3]) // 2
         # Der groesste Stempel des Profils, der auf die Karte passt. Die
         # Bibliothek setzt Vulkane nur beim Erzeugen; einen Stempel-Aufruf hat
         # sie nicht, also legt der Editor den Block aus ihren Profildaten.
@@ -585,60 +585,60 @@ class _TerrainMixin:
         # volcanoes while generating and has no stamp call, so the editor lays
         # the block from its profile data.
         w, h = self.map.width, self.map.height
-        passend = [v for v in ebenen.tm.volcanoes if v.breite <= w and v.hoehe <= h]
-        if not passend:
+        matching = [v for v in layers.tm.volcanoes if v.width_ <= w and v.height_ <= h]
+        if not matching:
             return
-        v = max(passend, key=lambda v: v.breite * v.hoehe)
-        x0 = int(np.clip(mx - v.breite // 2, 0, w - v.breite))
-        y0 = int(np.clip(my - v.hoehe // 2, 0, h - v.hoehe))
-        for dy in range(v.hoehe):
-            for dx in range(v.breite):
-                self.map.set_tile(x0 + dx, y0 + dy, int(v.kacheln[dy, dx]),
-                                  int(v.zelltypen[dy, dx]))
+        v = max(matching, key=lambda v: v.width_ * v.height_)
+        x0 = int(np.clip(mx - v.width_ // 2, 0, w - v.width_))
+        y0 = int(np.clip(my - v.height_ // 2, 0, h - v.height_))
+        for dy in range(v.height_):
+            for dx in range(v.width_):
+                self.map.set_tile(x0 + dx, y0 + dy, int(v.tile_list[dy, dx]),
+                                  int(v.cell_types[dy, dx]))
 
     def _terrain_pick(self, tx: int, ty: int):
         """Rechtsklick: Pinsel auf das umschalten, was dort schon liegt.
 
         Right-click: switch the brush to whatever is already there."""
-        if self.terrain_panel.modus() == MODUS_KACHELN:
+        if self.terrain_panel.mode_() == MODE_TILES:
             if self.map is not None and 0 <= tx < self.map.width and 0 <= ty < self.map.height:
-                kachel = self.map.tile_mapping_index(tx, ty)
-                self.terrain_panel.palette.kachel_waehlen(kachel)
-                self.statusBar().showMessage(tr("tiles.status_picked", n=kachel))
+                tile = self.map.tile_mapping_index(tx, ty)
+                self.terrain_panel.palette.tile_choose(tile)
+                self.statusBar().showMessage(tr("tiles.status_picked", n=tile))
             return
-        ebenen = self._paint_layers()
-        if ebenen is None or not (0 <= tx < self.map.width and 0 <= ty < self.map.height):
+        layers = self._paint_layers()
+        if layers is None or not (0 <= tx < self.map.width and 0 <= ty < self.map.height):
             return
         # Auch auf Hochland wird der BODEN aufgenommen. Frueher schaltete es
         # dort auf den Hochland-Pinsel um -- den gibt es nicht mehr, und die
         # Hoehe ist ohnehin nichts, was man aufnehmen und weitermalen koennte.
         # On highland the GROUND is picked too: it used to switch to the
         # highland brush, which no longer exists.
-        fam = int(ebenen.familie[ty, tx])
-        namen = ebenen.tm.families
-        brush = namen[fam] if 0 <= fam < len(namen) else B_ERDE
+        fam = int(layers.family_[ty, tx])
+        name_list = layers.tm.families
+        brush = name_list[fam] if 0 <= fam < len(name_list) else B_EARTH
         self.terrain_panel.set_brush(brush)
         self.statusBar().showMessage(
             tr("terrain.status_picked_brush", brush=tr(f"terrain.brush_{brush}")))
 
-    def _karte_anzeigen(self):
+    def _map_show(self):
         """Kartenbild als Kachel-Element in die (leere) Szene setzen.
 
         Put the map image into the (empty) scene as a tiled item."""
-        from .kartenbild import KartenItem
-        item = KartenItem(self.map, self._tilesets)
+        from .map_image import MapsItem
+        item = MapsItem(self.map, self._tilesets)
         self.scene.addItem(item)
         self._map_item = item
         self.scene.setSceneRect(item.boundingRect())
 
     def _repaint_tiles(self, coords):
         """Geaenderte Kacheln nachzeichnen: nur ihre Bloecke werden verworfen
-        und beim naechsten Zeichnen neu aufgebaut (siehe kartenbild.py).
+        und beim naechsten Zeichnen neu aufgebaut (siehe map_image.py).
 
         Repaint changed tiles: only their blocks are dropped and rebuilt on
-        the next paint (see kartenbild.py)."""
+        the next paint (see map_image.py)."""
         if self._map_item is not None:
-            self._map_item.kacheln_geaendert(coords)
+            self._map_item.tiles_changed(coords)
 
     def _repaint_tile(self, x: int, y: int):
         self._repaint_tiles([(x, y)])
@@ -721,12 +721,12 @@ class _TerrainMixin:
             # die Klippe ist nur die Kante davon, nicht die Flaeche.
             # Height view: while painting you have to see where the highland
             # is -- the cliff is only its edge, not the area.
-            ebenen = self._paint_layers()
+            layers = self._paint_layers()
             rgba = np.zeros((h, w, 4), dtype=np.uint8)
-            if ebenen is not None:
-                hoch = ebenen.hoehe.astype(bool)
-                rgba[hoch] = (200, 170, 90, 90)
-                rgba[~hoch] = (60, 90, 120, 45)
+            if layers is not None:
+                high = layers.height_.astype(bool)
+                rgba[high] = (200, 170, 90, 90)
+                rgba[~high] = (60, 90, 120, 45)
             rgba = np.ascontiguousarray(rgba)
         else:
             rgba = np.ascontiguousarray(self._overlay_lut()[self._cell_grid()])
@@ -763,14 +763,14 @@ class _TerrainMixin:
 
     def _update_terrain_preview(self, tx: int, ty: int):
         self._clear_terrain_preview()
-        if self.terrain_panel.modus() == MODUS_KACHELN:
-            if not getattr(self, "_paket_rahmen_an", False):
-                self._kachel_vorschau(tx, ty)
+        if self.terrain_panel.mode_() == MODE_TILES:
+            if not getattr(self, "_package_frame_on", False):
+                self._tile_preview(tx, ty)
             return
-        if self.terrain_panel.selected_brush() == B_KLIPPE:
-            self._klippen_zielring(tx, ty)
+        if self.terrain_panel.selected_brush() == B_CLIFF:
+            self._cliffs_target_ring(tx, ty)
             return
-        self._klippen_live_weg()
+        self._cliffs_live_path()
         cells = self._terrain_cells(tx, ty)
         if not cells:
             return
@@ -796,192 +796,192 @@ class _TerrainMixin:
     # ------------------------------------------------------------------
     # Kacheln und Gruppen einzeln setzen / place tiles and groups one by one
 
-    def _terrain_modus_gewechselt(self):
+    def _terrain_mode_switched(self):
         self._clear_terrain_preview()
-        self._klippen_live_weg()
-        self._gelaende_banner_aktualisieren()
+        self._cliffs_live_path()
+        self._terrain_banner_update()
 
-    def _kachel_anker(self, s, tx: int, ty: int) -> tuple[int, int]:
+    def _tile_anchor(self, s, tx: int, ty: int) -> tuple[int, int]:
         """Linke obere Ecke: der Stempel sitzt mittig unter dem Mauszeiger."""
-        return tx - (s.breite - 1) // 2, ty - (s.hoehe - 1) // 2
+        return tx - (s.width_ - 1) // 2, ty - (s.height_ - 1) // 2
 
-    def _kachel_vorschau(self, tx: int, ty: int):
-        s = self.terrain_panel.kachel_stempel()
+    def _tile_preview(self, tx: int, ty: int):
+        s = self.terrain_panel.tile_stamp()
         if s is None or self.map is None:
             return
         from PySide6.QtWidgets import QGraphicsItemGroup
-        x0, y0 = self._kachel_anker(s, tx, ty)
-        schl = (id(s), id(self.map))
-        if getattr(self, "_kachel_bild_schl", None) != schl:
-            self._kachel_bild = self.terrain_panel.palette.bild(s)
-            self._kachel_bild_schl = schl
-        gruppe = QGraphicsItemGroup()
-        bild = QGraphicsPixmapItem(self._kachel_bild)
-        bild.setOpacity(0.8)
-        bild.setPos(x0 * SCENE_TILE, y0 * SCENE_TILE)
-        gruppe.addToGroup(bild)
-        rahmen = QGraphicsRectItem(x0 * SCENE_TILE, y0 * SCENE_TILE,
-                                   s.breite * SCENE_TILE, s.hoehe * SCENE_TILE)
-        farbe = QColor(243, 139, 168) if self._paket_fremdboden(s, x0, y0) else QColor(249, 226, 175)
-        stift = QPen(farbe, 2, Qt.DashLine)
-        stift.setCosmetic(True)
-        rahmen.setPen(stift)
-        gruppe.addToGroup(rahmen)
-        gruppe.setZValue(1000)
-        self.scene.addItem(gruppe)
-        self._terrain_preview_item = gruppe
+        x0, y0 = self._tile_anchor(s, tx, ty)
+        item_key = (id(s), id(self.map))
+        if getattr(self, "_tile_image_key", None) != item_key:
+            self._tile_image = self.terrain_panel.palette.img_(s)
+            self._tile_image_key = item_key
+        group_ = QGraphicsItemGroup()
+        img_ = QGraphicsPixmapItem(self._tile_image)
+        img_.setOpacity(0.8)
+        img_.setPos(x0 * SCENE_TILE, y0 * SCENE_TILE)
+        group_.addToGroup(img_)
+        frame_ = QGraphicsRectItem(x0 * SCENE_TILE, y0 * SCENE_TILE,
+                                   s.width_ * SCENE_TILE, s.height_ * SCENE_TILE)
+        color_ = QColor(243, 139, 168) if self._package_foreign_ground(s, x0, y0) else QColor(249, 226, 175)
+        pen = QPen(color_, 2, Qt.DashLine)
+        pen.setCosmetic(True)
+        frame_.setPen(pen)
+        group_.addToGroup(frame_)
+        group_.setZValue(1000)
+        self.scene.addItem(group_)
+        self._terrain_preview_item = group_
 
-    def _paket_fremdboden(self, s, x0: int, y0: int) -> bool:
+    def _package_foreign_ground(self, s, x0: int, y0: int) -> bool:
         """Liegt ein Paket ueberwiegend auf einem anderen Boden als seinem?"""
-        if getattr(s, "paket", None) is None or self.map is None:
+        if getattr(s, "package", None) is None or self.map is None:
             return False
-        tm = boeden()
-        soll = next(iter(s.familien))
-        anders = gesamt = 0
-        for dy in range(s.hoehe):
-            for dx in range(s.breite):
+        tm = grounds()
+        wanted = next(iter(s.family_list))
+        different = total = 0
+        for dy in range(s.height_):
+            for dx in range(s.width_):
                 x, y = x0 + dx, y0 + dy
                 if not (0 <= x < self.map.width and 0 <= y < self.map.height):
                     continue
                 f = int(tm.family_of[self.map.tile_mapping_index(x, y)])
                 if 0 <= f < len(tm.families):
-                    gesamt += 1
-                    anders += tm.families[f] != soll and not (soll == "roc" and tm.families[f] == "lav")
-        return gesamt > 0 and anders > 0.3 * gesamt
+                    total += 1
+                    different += tm.families[f] != wanted and not (wanted == "roc" and tm.families[f] == "lav")
+        return total > 0 and different > 0.3 * total
 
     # --- Bereich als Paket speichern / save an area as a package ---------
 
-    def _paket_rahmen_umschalten(self, an: bool):
-        self._paket_rahmen_an = bool(an)
-        self._paket_rahmen_start = None
-        self._paket_rahmen_weg()
+    def _package_frame_toggle(self, on_: bool):
+        self._package_frame_on = bool(on_)
+        self._package_frame_start = None
+        self._package_frame_path()
         self._clear_terrain_preview()
-        self._gelaende_banner_aktualisieren()
-        if an:
+        self._terrain_banner_update()
+        if on_:
             self.statusBar().showMessage(tr("tiles.status_frame_hint"))
 
-    def _paket_rahmen_weg(self):
-        item = getattr(self, "_paket_rahmen_item", None)
+    def _package_frame_path(self):
+        item = getattr(self, "_package_frame_item", None)
         if item is not None:
             try:
                 self.scene.removeItem(item)
             except RuntimeError:
                 pass
-        self._paket_rahmen_item = None
+        self._package_frame_item = None
 
-    def _paket_rahmen_zeichnen(self, tx: int, ty: int):
-        self._paket_rahmen_weg()
-        sx, sy = self._paket_rahmen_start
+    def _package_frame_draw(self, tx: int, ty: int):
+        self._package_frame_path()
+        sx, sy = self._package_frame_start
         x0, y0 = min(sx, tx), min(sy, ty)
         x1, y1 = max(sx, tx), max(sy, ty)
         r = QGraphicsRectItem(x0 * SCENE_TILE, y0 * SCENE_TILE,
                               (x1 - x0 + 1) * SCENE_TILE, (y1 - y0 + 1) * SCENE_TILE)
-        stift = QPen(QColor(137, 180, 250), 2, Qt.DashLine)
-        stift.setCosmetic(True)
-        r.setPen(stift)
+        pen = QPen(QColor(137, 180, 250), 2, Qt.DashLine)
+        pen.setCosmetic(True)
+        r.setPen(pen)
         r.setBrush(QBrush(QColor(137, 180, 250, 40)))
         r.setZValue(1001)
         self.scene.addItem(r)
-        self._paket_rahmen_item = r
+        self._package_frame_item = r
 
-    def _paket_rahmen_fertig(self, tx: int, ty: int):
+    def _package_frame_done(self, tx: int, ty: int):
         """Details im Rahmen einsammeln, nach dem Namen fragen, speichern."""
-        import pakete
+        import packages
         from PySide6.QtWidgets import QInputDialog
-        sx, sy = self._paket_rahmen_start
-        self._paket_rahmen_start = None
-        self._paket_rahmen_weg()
+        sx, sy = self._package_frame_start
+        self._package_frame_start = None
+        self._package_frame_path()
         x0, y0 = max(0, min(sx, tx)), max(0, min(sy, ty))
         x1 = min(self.map.width - 1, max(sx, tx))
         y1 = min(self.map.height - 1, max(sy, ty))
-        kacheln = np.array([[self.map.tile_mapping_index(x, y) for x in range(x0, x1 + 1)]
+        tile_list = np.array([[self.map.tile_mapping_index(x, y) for x in range(x0, x1 + 1)]
                             for y in range(y0, y1 + 1)], dtype=np.int32)
-        tm = boeden()
+        tm = grounds()
 
-        def familie_von(k):
-            name = tm.familie(int(k))
+        def family_from(k):
+            name = tm.family_(int(k))
             return "roc" if name == "lav" else name
-        paket = pakete.aus_bereich(kacheln, familie_von, quelle=f"{self.map_name} ({x0},{y0})")
-        if paket is None:
+        package = packages.from_area(tile_list, family_from, source_name=f"{self.map_name} ({x0},{y0})")
+        if package is None:
             QMessageBox.information(self, tr("tiles.dlg_package_title"), tr("tiles.no_details"))
             return
-        vorschlag = f"{tr('tiles.fam_' + paket.boden)} – {tr('tiles.paket_art_' + paket.art)}"
+        suggestion = f"{tr('tiles.fam_' + package.ground)} – {tr('tiles.paket_art_' + package.kind_name)}"
         name, ok = QInputDialog.getText(
             self, tr("tiles.dlg_package_title"),
-            tr("tiles.dlg_package_text", n=len(paket.teile), w=paket.breite, h=paket.hoehe),
-            text=vorschlag)
+            tr("tiles.dlg_package_text", n=len(package.parts), w=package.width_, h=package.height_),
+            text=suggestion)
         if not ok or not name.strip():
             return
-        paket.name = name.strip()
-        pfad = pakete.eigene_speichern(paket)
-        self.terrain_panel.palette.paket_btn.setChecked(False)
-        self.terrain_panel.palette.neu_laden(waehlen=paket.name)
-        self.statusBar().showMessage(tr("tiles.status_package_saved", name=paket.name, pfad=pfad.name))
+        package.name = name.strip()
+        file_path = packages.own_save(package)
+        self.terrain_panel.palette.package_btn.setChecked(False)
+        self.terrain_panel.palette.new_load(choose=package.name)
+        self.statusBar().showMessage(tr("tiles.status_package_saved", name=package.name, file_path=file_path.name))
 
-    def _kachel_setzen(self, tx: int, ty: int):
+    def _tile_set(self, tx: int, ty: int):
         """Gewaehlte Kachel/Gruppe an (tx, ty) setzen -- beim Ziehen fortlaufend,
         Gruppen ohne sich selbst zu ueberlappen.
 
         Place the chosen tile/group at (tx, ty); while dragging, keep placing,
         groups without overlapping themselves."""
         import celltypes as _ct
-        s = self.terrain_panel.kachel_stempel()
+        s = self.terrain_panel.tile_stamp()
         if s is None or self.map is None:
             if s is None:
                 self.statusBar().showMessage(tr("tiles.status_choose_first"))
             return
-        x0, y0 = self._kachel_anker(s, tx, ty)
-        neu = (x0, y0, x0 + s.breite, y0 + s.hoehe)
-        letzt = getattr(self, "_kachel_letzt", None) if self._strich_offen else None
-        if letzt is not None:
-            if letzt[:2] == neu[:2]:
+        x0, y0 = self._tile_anchor(s, tx, ty)
+        new_value = (x0, y0, x0 + s.width_, y0 + s.height_)
+        last = getattr(self, "_tile_last", None) if self._stroke_open else None
+        if last is not None:
+            if last[:2] == new_value[:2]:
                 return
             # Ueberlappt der neue Abdruck den vorigen? Dann noch nicht setzen.
-            if s.breite * s.hoehe > 1 and not (neu[2] <= letzt[0] or letzt[2] <= neu[0]
-                                               or neu[3] <= letzt[1] or letzt[3] <= neu[1]):
+            if s.width_ * s.height_ > 1 and not (new_value[2] <= last[0] or last[2] <= new_value[0]
+                                               or new_value[3] <= last[1] or last[3] <= new_value[1]):
                 return
-        self._kachel_letzt = neu
-        fremd = self._paket_fremdboden(s, x0, y0)
-        rueck = []
+        self._tile_last = new_value
+        foreign = self._package_foreign_ground(s, x0, y0)
+        back = []
         coords = []
-        ebenen = self._layers
-        for dy in range(s.hoehe):
-            for dx in range(s.breite):
+        layers = self._layers
+        for dy in range(s.height_):
+            for dx in range(s.width_):
                 x, y = x0 + dx, y0 + dy
                 if not (0 <= x < self.map.width and 0 <= y < self.map.height):
                     continue
-                kachel = int(s.kachel(dx, dy))
-                if kachel < 0:
+                tile = int(s.tile(dx, dy))
+                if tile < 0:
                     continue                # Paket: hier bleibt der Boden
-                zelltyp = _ct.default_cell_type(kachel)
+                cell_type = _ct.default_cell_type(tile)
                 i = self.map.tile_index(x, y)
-                alt = self.map.tiles[i]
-                self.map.set_tile(x, y, kachel, zelltyp)
-                if self.map.tiles[i] != alt:
-                    rueck.append((i, alt, self.map.tiles[i]))
+                old_value = self.map.tiles[i]
+                self.map.set_tile(x, y, tile, cell_type)
+                if self.map.tiles[i] != old_value:
+                    back.append((i, old_value, self.map.tiles[i]))
                     coords.append((x, y))
                     # Malebene mitfuehren, damit ein spaeterer Pinselstrich
                     # daneben den richtigen Untergrund sieht.
-                    if ebenen is not None:
-                        f = int(ebenen.tm.family_of[kachel]) if kachel < len(ebenen.tm.family_of) else -1
-                        if 0 <= f < len(ebenen.tm.families):
-                            ebenen.familie[y, x] = f
-        if not rueck:
+                    if layers is not None:
+                        f = int(layers.tm.family_of[tile]) if tile < len(layers.tm.family_of) else -1
+                        if 0 <= f < len(layers.tm.families):
+                            layers.family_[y, x] = f
+        if not back:
             return
         self._repaint_tiles(coords)
         self._patch_cells(coords)
         self._mark_map_edited()
-        if self._strich_offen:
-            self._strich_rueck = self._strich_rueck + rueck
+        if self._stroke_open:
+            self._stroke_back = self._stroke_back + back
         else:
-            was = s.name if not s.einzeln else tr("tiles.undo_single")
-            self._push_undo("terrain", TerrainEdit(rueck, was))
+            was = s.name if not s.single else tr("tiles.undo_single")
+            self._push_undo("terrain", TerrainEdit(back, was))
         self._refresh_terrain_overlay()
-        if fremd:
+        if foreign:
             self.statusBar().showMessage(tr("tiles.status_wrong_ground", name=s.name,
-                                            boden=tr("tiles.fam_" + next(iter(s.familien)))))
+                                            ground=tr("tiles.fam_" + next(iter(s.family_list)))))
         else:
-            self.statusBar().showMessage(tr("tiles.status_placed", name=s.anzeigename,
+            self.statusBar().showMessage(tr("tiles.status_placed", name=s.display_name,
                                             x=x0, y=y0))
 
     # ------------------------------------------------------------------

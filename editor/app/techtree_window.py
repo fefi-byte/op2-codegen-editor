@@ -237,7 +237,7 @@ class TreeView(QGraphicsView):
     def restyle(self) -> None:
         focus = self._hover if self._hover is not None else self.selected
         anc = self.tf.ancestors(focus) if (self.tf and focus is not None) else set()
-        des = self.tf.descendants(focus) if (self.tf and focus is not None) else set()
+        of = self.tf.descendants(focus) if (self.tf and focus is not None) else set()
         q = self.search.strip().lower()
         for tid, card in self.cards.items():
             t = card.tech
@@ -247,7 +247,7 @@ class TreeView(QGraphicsView):
                 card.state = "selected"
             elif tid in anc:
                 card.state = "ancestor"
-            elif tid in des:
+            elif tid in of:
                 card.state = "follower"
             elif not match:
                 card.state = "dim"
@@ -258,7 +258,7 @@ class TreeView(QGraphicsView):
         for a, b, item in self.edges:
             if focus is not None and (b == focus or b in anc) and (a in anc or a == focus):
                 pen = QPen(QColor(AMBER), 2.2)
-            elif focus is not None and (a == focus or a in des) and b in des:
+            elif focus is not None and (a == focus or a in of) and b in of:
                 pen = QPen(QColor(FOLLOW), 2.2)
             else:
                 pen = QPen(QColor(S.SURFACE2), 1.2)
@@ -334,11 +334,11 @@ class _UpgradeTable(QTableWidget):
         self.fit_unit_column()
 
     def fit_unit_column(self) -> None:
-        fest = sum(self.columnWidth(c) for c in range(2, self.columnCount()))
-        frei = self.viewport().width() - fest
-        prop = max(self.PROP_MIN, int(frei * 0.48))
+        fixed = sum(self.columnWidth(c) for c in range(2, self.columnCount()))
+        free = self.viewport().width() - fixed
+        prop = max(self.PROP_MIN, int(free * 0.48))
         self.setColumnWidth(1, prop)
-        self.setColumnWidth(0, max(self.UNIT_MIN, frei - prop))
+        self.setColumnWidth(0, max(self.UNIT_MIN, free - prop))
 
 
 class _LabPreview(QWidget):
@@ -361,9 +361,9 @@ class _LabPreview(QWidget):
         f = QFont(self.box.font()); f.setPointSizeF(9)
         fm = QFontMetrics(f)
         self._fm = fm
-        self._breite = fm.horizontalAdvance(tm.RULE) + 2
+        self._width = fm.horizontalAdvance(tm.RULE) + 2
         # Breite + Innenabstand (2 x 6) + Rahmen (2 x 2) + etwas Luft
-        self.box.setFixedWidth(self._breite + 2 * 6 + 2 * 2 + 4)
+        self.box.setFixedWidth(self._width + 2 * 6 + 2 * 2 + 4)
         self.box.setStyleSheet(
             f"background: {S.CRUST}; color: {S.GREEN}; border: 2px solid {S.SURFACE2};"
             " padding: 4px 6px; font-size: 9pt;")
@@ -372,9 +372,9 @@ class _LabPreview(QWidget):
         lay.addWidget(self.info)
 
     def show_text(self, text: str) -> None:
-        zeilen = tm.wrap_text(text, lambda z: self._fm.horizontalAdvance(z) <= self._breite)
-        self.box.setText("\n".join(zeilen) if zeilen else " ")
-        self.info.setText(tr("techtree.preview_lines", n=len(zeilen)))
+        line_list = tm.wrap_text(text, lambda z: self._fm.horizontalAdvance(z) <= self._width)
+        self.box.setText("\n".join(line_list) if line_list else " ")
+        self.info.setText(tr("techtree.preview_lines", n=len(line_list)))
 
 
 class _Counter(QLabel):
@@ -507,25 +507,25 @@ class TechForm(QWidget):
         self.texts: dict[str, tuple[QPlainTextEdit, _Counter]] = {}
         self.previews: dict[str, _LabPreview] = {}
         for fld, h in (("description", 110), ("teaser", 110), ("improve_desc", 44)):
-            kopf = QHBoxLayout()
-            kopf.addWidget(QLabel(tr(f"techtree.lbl_{fld}")), 1)
+            head_ = QHBoxLayout()
+            head_.addWidget(QLabel(tr(f"techtree.lbl_{fld}")), 1)
             ed = QPlainTextEdit(); ed.setFixedHeight(h)
             ed.setToolTip(tr(f"techtree.tip_{fld}"))
             cnt = _Counter(tm.MAX_TEXT)
             if fld != "improve_desc":
                 # Nur Beschreibung und TEASER stehen im Labor-Feld mit Linie.
-                linie = QPushButton(tr("techtree.rule_insert"))
-                linie.setToolTip(tr("techtree.rule_tip"))
-                linie.clicked.connect(lambda _=False, f=fld: self._insert_rule(f))
-                vor = QPushButton(tr("techtree.preview"))
-                vor.setCheckable(True)
-                vor.setToolTip(tr("techtree.preview_tip"))
-                kopf.addWidget(linie); kopf.addWidget(vor)
+                line = QPushButton(tr("techtree.rule_insert"))
+                line.setToolTip(tr("techtree.rule_tip"))
+                line.clicked.connect(lambda _=False, f=fld: self._insert_rule(f))
+                before_ = QPushButton(tr("techtree.preview"))
+                before_.setCheckable(True)
+                before_.setToolTip(tr("techtree.preview_tip"))
+                head_.addWidget(line); head_.addWidget(before_)
                 pv = _LabPreview()
                 pv.setVisible(False)
-                vor.toggled.connect(pv.setVisible)
+                before_.toggled.connect(pv.setVisible)
                 self.previews[fld] = pv
-            v.addLayout(kopf)
+            v.addLayout(head_)
             ed.textChanged.connect(lambda f=fld: self._text_changed(f))
             v.addWidget(ed); v.addWidget(cnt)
             if fld in self.previews:
@@ -543,10 +543,10 @@ class TechForm(QWidget):
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.Fixed)
         fm = QFontMetrics(self.table.font())
-        breite_wert = max(72, fm.horizontalAdvance(tr("techtree.col_value")) + 18)
-        breite_grund = max(72, fm.horizontalAdvance(tr("techtree.col_base")) + 18)
+        width_value = max(72, fm.horizontalAdvance(tr("techtree.col_value")) + 18)
+        width_reason = max(72, fm.horizontalAdvance(tr("techtree.col_base")) + 18)
         hh.setSectionResizeMode(1, QHeaderView.Fixed)
-        for c, w in ((2, breite_wert), (3, breite_grund), (4, 34)):
+        for c, w in ((2, width_value), (3, width_reason), (4, 34)):
             hh.setSectionResizeMode(c, QHeaderView.Fixed); self.table.setColumnWidth(c, w)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(32)
@@ -909,11 +909,11 @@ class TechForm(QWidget):
 
     def _insert_rule(self, fld: str) -> None:
         ed, _cnt = self.texts[fld]
-        neu, pos = tm.insert_rule(ed.toPlainText(), ed.textCursor().position())
-        if len(neu) > tm.MAX_TEXT:
+        new_value, pos = tm.insert_rule(ed.toPlainText(), ed.textCursor().position())
+        if len(new_value) > tm.MAX_TEXT:
             QMessageBox.information(self, tr("techtree.title"), tr("techtree.rule_too_long"))
             return
-        ed.setPlainText(neu)
+        ed.setPlainText(new_value)
         cur = ed.textCursor(); cur.setPosition(pos); ed.setTextCursor(cur)
         ed.setFocus()
 
@@ -1128,8 +1128,8 @@ class TechTreePage(QWidget):
         except OSError as e:
             QMessageBox.warning(self, tr("techtree.title"), tr("techtree.open_failed", e=e))
             return
-        ziel = self.tf.path if (self.tf.path and not self._is_original(Path(self.tf.path))) else None
-        tf.path = ziel
+        target_ = self.tf.path if (self.tf.path and not self._is_original(Path(self.tf.path))) else None
+        tf.path = target_
         tf._removed = True        # gilt als geaendert, bis das Projekt gespeichert ist
         self._set_file(tf)
         self._status(tr("techtree.imported", name=Path(fn).name))
@@ -1172,8 +1172,8 @@ class TechTreePage(QWidget):
             return False
 
     def save(self) -> bool:
-        if self.host is not None and hasattr(self.host, "techtree_projekt_speichern"):
-            return self.host.techtree_projekt_speichern()
+        if self.host is not None and hasattr(self.host, "techtree_project_save"):
+            return self.host.techtree_project_save()
         if not self.tf.path:
             return self.save_as()
         if self._is_original(self.tf.path):

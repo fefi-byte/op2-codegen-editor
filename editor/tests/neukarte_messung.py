@@ -29,27 +29,27 @@ if str(EDITOR_DIR) not in sys.path:
 from PySide6.QtCore import QTimer                      # noqa: E402
 from PySide6.QtWidgets import QApplication             # noqa: E402
 
-ZEITEN: dict[str, float] = {}
+TIMES: dict[str, float] = {}
 
 
-def stoppuhr(objekt, name: str, schluessel: str):
+def stopwatch(obj, name: str, key_: str):
     """Methode/Funktion `name` von `objekt` mit Zeitmessung umhuellen."""
-    alt = getattr(objekt, name)
+    old_value = getattr(obj, name)
 
-    def neu(*a, **k):
+    def new_value(*a, **k):
         t = time.perf_counter()
         try:
-            return alt(*a, **k)
+            return old_value(*a, **k)
         finally:
-            ZEITEN[schluessel] = ZEITEN.get(schluessel, 0.0) + time.perf_counter() - t
-    setattr(objekt, name, neu)
+            TIMES[key_] = TIMES.get(key_, 0.0) + time.perf_counter() - t
+    setattr(obj, name, new_value)
 
 
 def main() -> int:
     w = int(sys.argv[1]) if len(sys.argv) > 1 else 1024
     h = int(sys.argv[2]) if len(sys.argv) > 2 else 512
     threads = int(sys.argv[3]) if len(sys.argv) > 3 else 0
-    stufe = sys.argv[4] if len(sys.argv) > 4 else "schnell"
+    level_ = sys.argv[4] if len(sys.argv) > 4 else "schnell"
     app = QApplication(sys.argv[:1])
     from app.window import EditorWindow
     from app import maplib
@@ -60,29 +60,29 @@ def main() -> int:
     win._maybe_reopen_last_mission = lambda *_a, **_k: None
     code = {"c": 1}
 
-    stoppuhr(maplib, "skizze", "Skizze (Vorschau)")
-    stoppuhr(maplib, "generieren_gelernt", "Generieren")
-    stoppuhr(mapgen, "apply_to_map", "  apply_to_map")
-    stoppuhr(win, "_rebuild_scene_from_map", "  Szene neu")
-    stoppuhr(win, "_refresh_overview", "  Uebersicht")
-    stoppuhr(win, "apply_generated_map", "Uebernehmen gesamt")
+    stopwatch(maplib, "skizze", "Skizze (Vorschau)")
+    stopwatch(maplib, "generieren_gelernt", "Generieren")
+    stopwatch(mapgen, "apply_to_map", "  apply_to_map")
+    stopwatch(win, "_rebuild_scene_from_map", "  Szene neu")
+    stopwatch(win, "_refresh_overview", "  Uebersicht")
+    stopwatch(win, "apply_generated_map", "Uebernehmen gesamt")
 
-    def ende(panel, t0):
+    def end_part(panel, t0):
         if panel._worker is not None or panel._result is None:
-            QTimer.singleShot(50, lambda: ende(panel, t0))
+            QTimer.singleShot(50, lambda: end_part(panel, t0))
             return
         try:
             t = time.perf_counter()
             win.view.viewport().grab()
             app.processEvents()
-            ZEITEN["Erstes Zeichnen"] = time.perf_counter() - t
-            gesamt = time.perf_counter() - t0
-            print(f"== Neue Karte {w}x{h} {stufe}, Threads {maplib.threads_text(threads)}")
-            for k, v in ZEITEN.items():
+            TIMES["Erstes Zeichnen"] = time.perf_counter() - t
+            total = time.perf_counter() - t0
+            print(f"== Neue Karte {w}x{h} {level_}, Threads {maplib.threads_text(threads)}")
+            for k, v in TIMES.items():
                 print(f"  {k:<24} {v:8.2f} s")
-            print(f"  {'GESAMT':<24} {gesamt:8.2f} s")
-            kacheln = panel._result.tiles
-            print("Hash", hashlib.sha1(kacheln.tobytes()).hexdigest()[:16])
+            print(f"  {'GESAMT':<24} {total:8.2f} s")
+            tile_list = panel._result.tiles
+            print("Hash", hashlib.sha1(tile_list.tobytes()).hexdigest()[:16])
             code["c"] = 0
         except Exception:
             import traceback
@@ -96,17 +96,17 @@ def main() -> int:
             win.new_generated_map()
             panel = win.newmap_panel
             panel._timer.stop()
-            panel.netz_threads.setValue(threads)
+            panel.net_threads.setValue(threads)
             i = next(j for j in range(panel.size_combo.count())
                      if tuple(panel.size_combo.itemData(j)) == (w, h))
             panel.size_combo.blockSignals(True)
             panel.size_combo.setCurrentIndex(i)
             panel.size_combo.blockSignals(False)
             panel._timer.stop()
-            ZEITEN.clear()
+            TIMES.clear()
             t0 = time.perf_counter()
-            panel._netz_start(stufe)
-            QTimer.singleShot(50, lambda: ende(panel, t0))
+            panel._net_start(level_)
+            QTimer.singleShot(50, lambda: end_part(panel, t0))
         except Exception:
             import traceback
             traceback.print_exc()

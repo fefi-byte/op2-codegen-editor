@@ -1,4 +1,4 @@
-"""Kartenansicht in Kacheln (editor/app/kartenbild.py, Issue editor#3).
+"""Kartenansicht in Kacheln (editor/app/map_image.py, Issue editor#3).
 
 Prueft, dass das Kachel-Element bei 1:1 pixelgenau dasselbe Bild liefert wie
 das fruehere Gesamtbild (render_array), dass Aenderungen an Feldern nur ihre
@@ -18,8 +18,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-WURZEL = Path(__file__).resolve().parent.parent
-for p in (WURZEL / "mapview", WURZEL / "codegen", WURZEL / "editor"):
+ROOT = Path(__file__).resolve().parent.parent
+for p in (ROOT / "mapview", ROOT / "codegen", ROOT / "editor"):
     if str(p) not in sys.path:
         sys.path.insert(0, str(p))
 
@@ -37,89 +37,89 @@ from tileset import TILE, load_tileset         # noqa: E402
 
 
 @pytest.fixture(scope="module")
-def karte():
+def map_():
     try:
         res = FolderResources(appconfig.game_path())
     except Exception as e:
         pytest.skip(f"keine OP2-Installation: {e}")
-    namen = [n for n in res.names() if n.lower().endswith(".map")]
-    if not namen:
+    name_list = [n for n in res.names() if n.lower().endswith(".map")]
+    if not name_list:
         pytest.skip("keine Karten im Spielordner")
     QApplication.instance() or QApplication([])
-    m = Op2Map(res.read_file(sorted(namen)[0]))
-    saetze = {}
+    m = Op2Map(res.read_file(sorted(name_list)[0]))
+    sets = {}
     for i, ts in enumerate(m.tileset_sources):
         if ts.filename:
-            saetze[i] = load_tileset(res.read_file(ts.filename + ".bmp"))
-    return m, res, saetze
+            sets[i] = load_tileset(res.read_file(ts.filename + ".bmp"))
+    return m, res, sets
 
 
-def _bild(item, quelle: QRectF, massstab: float = 1.0) -> np.ndarray:
+def _image(item, source_name: QRectF, scale: float = 1.0) -> np.ndarray:
     """Szenenausschnitt rendern -> (h, w, 3). Render a scene region."""
-    szene = QGraphicsScene()
-    szene.addItem(item)
-    w, h = int(quelle.width() * massstab), int(quelle.height() * massstab)
+    scene = QGraphicsScene()
+    scene.addItem(item)
+    w, h = int(source_name.width() * scale), int(source_name.height() * scale)
     img = QImage(w, h, QImage.Format_RGB32)
     img.fill(0)
     p = QPainter(img)
-    szene.render(p, QRectF(0, 0, w, h), quelle, Qt.IgnoreAspectRatio)
+    scene.render(p, QRectF(0, 0, w, h), source_name, Qt.IgnoreAspectRatio)
     p.end()
-    szene.removeItem(item)
+    scene.removeItem(item)
     a = np.frombuffer(img.constBits(), np.uint8).reshape(h, img.bytesPerLine())
     a = a[:, :w * 4].reshape(h, w, 4)
     return a[:, :, [2, 1, 0]].copy()      # BGRA -> RGB
 
 
-def test_eins_zu_eins_pixelgenau(karte):
-    from app.kartenbild import KartenItem
-    m, res, saetze = karte
-    item = KartenItem(m, lambda: saetze)
-    soll = render_array(m, res)
+def test_one_to_one_pixel_exact(map_):
+    from app.map_image import MapsItem
+    m, res, sets = map_
+    item = MapsItem(m, lambda: sets)
+    wanted = render_array(m, res)
     # Ausschnitt ueber Blockgrenzen hinweg / region across block borders
-    quelle = QRectF(300, 200, 900, 700)
-    ist = _bild(item, quelle)
-    assert np.array_equal(ist, soll[200:900, 300:1200])
+    source_name = QRectF(300, 200, 900, 700)
+    actual = _image(item, source_name)
+    assert np.array_equal(actual, wanted[200:900, 300:1200])
 
 
-def test_aenderung_erscheint(karte):
-    from app.kartenbild import KartenItem
-    m, res, saetze = karte
-    item = KartenItem(m, lambda: saetze)
-    quelle = QRectF(0, 0, 40 * TILE, 30 * TILE)
-    _bild(item, quelle)                            # Bloecke fuellen
+def test_change_appears(map_):
+    from app.map_image import MapsItem
+    m, res, sets = map_
+    item = MapsItem(m, lambda: sets)
+    source_name = QRectF(0, 0, 40 * TILE, 30 * TILE)
+    _image(item, source_name)                            # Bloecke fuellen
     x, y = 17, 16                                   # Blockgrenze bei 16
-    alt = m.tile_mapping_index(x, y)
-    neu = m.tile_mapping_index(0, 0)
-    if neu == alt:
-        neu = m.tile_mapping_index(5, 3)
+    old_value = m.tile_mapping_index(x, y)
+    new_value = m.tile_mapping_index(0, 0)
+    if new_value == old_value:
+        new_value = m.tile_mapping_index(5, 3)
     try:
-        m.set_tile_mapping_index(x, y, neu)
-        item.kacheln_geaendert([(x, y)])
-        ist = _bild(item, quelle)
-        soll = render_array(m, res)[:30 * TILE, :40 * TILE]
-        assert np.array_equal(ist, soll)
+        m.set_tile_mapping_index(x, y, new_value)
+        item.tiles_changed([(x, y)])
+        actual = _image(item, source_name)
+        wanted = render_array(m, res)[:30 * TILE, :40 * TILE]
+        assert np.array_equal(actual, wanted)
     finally:
-        m.set_tile_mapping_index(x, y, alt)
+        m.set_tile_mapping_index(x, y, old_value)
 
 
-def test_verkleinert_und_obergrenze(karte):
-    from app import kartenbild
-    m, _res, saetze = karte
-    grenze = 3 * 1024 * 1024
-    item = kartenbild.KartenItem(m, lambda: saetze, cache_bytes=grenze)
-    voll = QRectF(0, 0, m.width * TILE, m.height * TILE)
-    for massstab in (1.0, 0.5, 0.2, 0.05):
-        bild = _bild(item, voll, massstab)
+def test_shrunk_and_upper_limit(map_):
+    from app import map_image
+    m, _res, sets = map_
+    limit = 3 * 1024 * 1024
+    item = map_image.MapsItem(m, lambda: sets, cache_bytes=limit)
+    full = QRectF(0, 0, m.width * TILE, m.height * TILE)
+    for scale in (1.0, 0.5, 0.2, 0.05):
+        img_ = _image(item, full, scale)
         # Kein schwarzes Loch: die Karte ist ueberall gezeichnet.
-        assert bild.reshape(-1, 3).max(axis=1).mean() > 10
-        assert item._cache_bytes <= grenze + kartenbild.CHUNK_PX ** 2 * 4
+        assert img_.reshape(-1, 3).max(axis=1).mean() > 10
+        assert item._cache_bytes <= limit + map_image.CHUNK_PX ** 2 * 4
 
 
-def test_stufenwahl():
-    from app.kartenbild import stufe_fuer
-    assert stufe_fuer(64) == 32
-    assert stufe_fuer(32) == 32
-    assert stufe_fuer(20) == 32
-    assert stufe_fuer(16) == 16
-    assert stufe_fuer(5) == 8
-    assert stufe_fuer(0.3) == 1
+def test_level_choice():
+    from app.map_image import level_for
+    assert level_for(64) == 32
+    assert level_for(32) == 32
+    assert level_for(20) == 32
+    assert level_for(16) == 16
+    assert level_for(5) == 8
+    assert level_for(0.3) == 1

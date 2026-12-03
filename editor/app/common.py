@@ -89,14 +89,14 @@ def fill_combo(combo, mapping, section):
 
 # Blickrichtungen wie UnitDirection im Spiel (0 = Osten, im Uhrzeigersinn).
 # Facings like the game's UnitDirection (0 = east, clockwise).
-RICHTUNGEN = ("east", "southeast", "south", "southwest", "west", "northwest", "north", "northeast")
+DIRECTIONS = ("east", "southeast", "south", "southwest", "west", "northwest", "north", "northeast")
 
 
-def richtung_combo() -> QComboBox:
+def direction_combo() -> QComboBox:
     c = QComboBox()
-    pfeile = "→↘↓↙←↖↑↗"
-    for i, key in enumerate(RICHTUNGEN):
-        c.addItem(f"{pfeile[i]}  {tr('directions.' + key)}", i)
+    arrows = "→↘↓↙←↖↑↗"
+    for i, key in enumerate(DIRECTIONS):
+        c.addItem(f"{arrows[i]}  {tr('directions.' + key)}", i)
     return c
 
 

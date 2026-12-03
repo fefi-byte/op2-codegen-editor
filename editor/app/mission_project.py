@@ -154,12 +154,12 @@ def write_mission_folder(
     #     op2-ki folder in config.ini -- only when a player uses it.
     if '#include "op2ki.hpp"' in (level_main_cpp or ""):
         from .i18n import tr
-        dateien = appconfig.op2ki_dateien()
-        if dateien is None:
-            raise SystemExit(tr("op2ki.fehlt", pfad=str(appconfig.op2ki_dir() or "")))
+        file_list = appconfig.op2ki_files()
+        if file_list is None:
+            raise SystemExit(tr("op2ki.fehlt", file_path=str(appconfig.op2ki_dir() or "")))
         for name in ("op2ki.hpp", "op2ki_bruecke.hpp"):
             target = folder / name
-            shutil.copy2(dateien[name], target)
+            shutil.copy2(file_list[name], target)
             written[name] = target
 
     # 3b) Vor-Spielstart-Briefing: Dialog-Quelle, Ressourcen-Skript und der

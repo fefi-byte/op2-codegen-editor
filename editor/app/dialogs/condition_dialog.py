@@ -22,11 +22,11 @@ class ConditionEditDialog(QDialog):
     Dialog for editing a single When-condition of an "if" action.
     """
     def __init__(self, parent, condition=None, variables=None, diff_values=None,
-                 loop_tiefe=None, kann_picken=False):
+                 loop_depth=None, can_pick=False):
         super().__init__(parent)
         # "Auf Karte waehlen": Dialog schliesst mit OK, der Aufrufer startet
         # danach den Karten-Pick fuer x/y. / Closes with OK, caller then picks.
-        self.pick_gewuenscht = False
+        self.pick_wanted = False
         self.setWindowTitle(tr("action_editor.dlg_condition_title"))
         self.kind = QComboBox(); fill_combo(self.kind, ACTION_CONDITION_KINDS, "action_conditions")
         self.kind.currentTextChanged.connect(self._update)
@@ -55,7 +55,7 @@ class ConditionEditDialog(QDialog):
         # Meldung der op2-ki (op2ki::status)
         # op2-ki report (op2ki::status)
         self.op2ki_code = QComboBox()
-        for code in OP2KI_STATUS_CODES:
+        for code in OP2_AI_STATUS_CODES:
             self.op2ki_code.addItem(op2ki_status_text(code), code)
         self.negate = QCheckBox(tr("action_editor.chk_negate"))
         # Befehlszustand fuer "Schleifen-Einheit: Befehl ist"
@@ -70,10 +70,10 @@ class ConditionEditDialog(QDialog):
         self.loop_level = QComboBox()
         self.loop_level.addItem(tr("action_editor.loop_level_current"), "current")
         self.loop_level.addItem(tr("action_editor.loop_level_outer"), "outer")
-        if loop_tiefe is not None:
-            from .action_daten import schleifen_ref_text
-            self.loop_level.setItemText(0, schleifen_ref_text("<loop>", loop_tiefe))
-            self.loop_level.setItemText(1, schleifen_ref_text("<loop:outer>", loop_tiefe))
+        if loop_depth is not None:
+            from .action_data import loops_ref_text
+            self.loop_level.setItemText(0, loops_ref_text("<loop>", loop_depth))
+            self.loop_level.setItemText(1, loops_ref_text("<loop:outer>", loop_depth))
         self.form = QFormLayout()
         # Label ueber dem Widget: macht die Formularspalte deutlich schmaler.
         # Label above the widget: makes the form column much narrower.
@@ -96,8 +96,8 @@ class ConditionEditDialog(QDialog):
             self.form.addRow(labels[k], w)
         self.pick_btn = QPushButton(tr("triggers.btn_pick_map"))
         self.pick_btn.setToolTip(tr("triggers.tip_pick_map"))
-        self.pick_btn.clicked.connect(self._picken)
-        self._kann_picken = kann_picken
+        self.pick_btn.clicked.connect(self._pick)
+        self._can_pick = can_pick
         self.form.addRow("", self.pick_btn)
         self.form.addRow("", self.negate)
         btns = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -111,10 +111,10 @@ class ConditionEditDialog(QDialog):
         fields = ACTION_CONDITION_KINDS[self.kind.currentData()][1]
         for k, w in self._rows.items():
             self.form.setRowVisible(w, k in fields)
-        self.form.setRowVisible(self.pick_btn, self._kann_picken and "x" in fields)
+        self.form.setRowVisible(self.pick_btn, self._can_pick and "x" in fields)
 
-    def _picken(self):
-        self.pick_gewuenscht = True
+    def _pick(self):
+        self.pick_wanted = True
         self.accept()
 
     def _load(self, c):

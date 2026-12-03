@@ -16,10 +16,10 @@ from ..style import (ACTION_CATEGORY_COLOR, ACTION_SECTION_COLOR, CONDITION_SECT
                      IF_LOOP_COLOR, SURFACE1, apply_role, tint_button_stylesheet, tint_stylesheet)
 
 
-class _FelderMixin:
+class _FieldsMixin:
     """Baut die Eingabefelder; wird von ActionInlineForm geerbt."""
 
-    def _baue_custom_und_allgemein(self, ctx):
+    def _build_custom_and_general(self, ctx):
         diff_values = self._diff_values
         # custom: dynamisches Parameterformular je Designer-Definition
         # custom: dynamic parameter form per designer definition
@@ -78,7 +78,7 @@ class _FelderMixin:
         for g in (ctx.get("mining_groups") or [] if isinstance(ctx, dict) else []):
             self.mining_group.addItem(f"{g.name} [MiningGroup]", g.name)
 
-    def _baue_mining(self, ctx):
+    def _build_mining(self, ctx):
         diff_values = self._diff_values
         # Mine/Smelter aus bereits platzierten Gebaeuden waehlen (Modus 1:
         # existieren schon) -- fuellt nur die X/Y-Spinboxen, die bleiben die
@@ -154,7 +154,7 @@ class _FelderMixin:
         self.target_count = ExprEdit(diff_values=diff_values)
         self.target_count.setValue(1)
 
-    def _baue_zielanzahl(self, ctx):
+    def _build_target_count(self, ctx):
         diff_values = self._diff_values
         # --- setTargCount als Liste: mehrere Fahrzeugtypen in einer Aktion ---
         # Eigene Widgets statt Wiederverwendung von self.vehicle/target_count:
@@ -233,7 +233,7 @@ class _FelderMixin:
         row.setToolTip(tooltip)
         return row
 
-    def _baue_wellen_und_gruppen(self, ctx):
+    def _build_waves_and_groups(self, ctx):
         # --- Angriffswellen-Editor (sendAttackWave) ---
         # --- Attack-wave editor (sendAttackWave) ---
         self.spawn_mode = QComboBox()
@@ -265,7 +265,7 @@ class _FelderMixin:
             (self.attack_x, self.attack_y, self.attack_x2, self.attack_y2),
             "attack_rect", tr("action_editor.tooltip_pick_attack_rect"))
 
-    def _baue_befehle(self, ctx):
+    def _build_commands(self, ctx):
         # --- Gruppen-Befehl (fightGroupCmd) ---
         # --- Group command (fightGroupCmd) ---
         self._group_types = dict(ctx.get("all_command_groups") or [] if isinstance(ctx, dict) else [])
@@ -312,7 +312,7 @@ class _FelderMixin:
         for name, mid in (ctx.get("named_units") or [] if isinstance(ctx, dict) else []):
             self.cmd_unit_target.addItem(f"{name} ({mid.replace('map', '')})", name)
 
-    def _baue_patrouille_und_wellen(self, ctx):
+    def _build_patrol_and_waves(self, ctx):
         # --- Patrouillen-Wegpunkte (bis 8) / patrol waypoints (up to 8) ---
         self.patrol_editor = QWidget()
         pe_lay = QVBoxLayout(self.patrol_editor)
@@ -372,7 +372,7 @@ class _FelderMixin:
         add_row.addWidget(wave_rm_btn)
         we_lay.addLayout(add_row)
 
-    def _baue_listen_einheiten_bauten(self, ctx):
+    def _build_lists_units_buildings(self, ctx):
         # --- createUnit-Liste: mehrere Einheiten in einer Aktion erzeugen ---
         # createUnit list: create several units in one action.
         # Eigene Widgets statt self.unit/self.weapon/self.x/self.y -- die sind
@@ -400,9 +400,9 @@ class _FelderMixin:
         # Two rows instead of one: in the side area the buttons ended up
         # outside the visible width.
         cu_row = QVBoxLayout()
-        cu_typ = QHBoxLayout()
-        cu_typ.addWidget(self.cu_unit, 3)
-        cu_typ.addWidget(self.cu_weapon, 2)
+        cu_type = QHBoxLayout()
+        cu_type.addWidget(self.cu_unit, 3)
+        cu_type.addWidget(self.cu_weapon, 2)
         cu_pos = QHBoxLayout()
         cu_pos.addWidget(QLabel("X"))
         cu_pos.addWidget(self.cu_x, 1)
@@ -411,7 +411,7 @@ class _FelderMixin:
         cu_pos.addWidget(cu_pick_btn)
         cu_pos.addWidget(cu_add_btn)
         cu_pos.addWidget(cu_rm_btn)
-        cu_row.addLayout(cu_typ)
+        cu_row.addLayout(cu_type)
         cu_row.addLayout(cu_pos)
         self.unit_editor = QWidget()
         cu_lay = QVBoxLayout(self.unit_editor)
@@ -446,9 +446,9 @@ class _FelderMixin:
         # Zwei Zeilen: einzeilig ragte die Eingabe im Seitenbereich ~140 px
         # ueber den Rand. / Two rows: one row overflowed the side area.
         rb_row = QVBoxLayout()
-        rb_typ = QHBoxLayout()
-        rb_typ.addWidget(self.rb_building, 3)
-        rb_typ.addWidget(self.rb_weapon, 2)
+        rb_type = QHBoxLayout()
+        rb_type.addWidget(self.rb_building, 3)
+        rb_type.addWidget(self.rb_weapon, 2)
         rb_pos = QHBoxLayout()
         rb_pos.addWidget(self.rb_x, 1)
         rb_pos.addWidget(self.rb_y, 1)
@@ -456,7 +456,7 @@ class _FelderMixin:
         rb_pos.addWidget(rb_pick_btn)
         rb_pos.addWidget(rb_add_btn)
         rb_pos.addWidget(rb_rm_btn)
-        rb_row.addLayout(rb_typ)
+        rb_row.addLayout(rb_type)
         rb_row.addLayout(rb_pos)
         self.building_editor = QWidget()
         rb_lay = QVBoxLayout(self.building_editor)
@@ -523,7 +523,7 @@ class _FelderMixin:
         rw_lay.addWidget(self.wall_list_tree)
         rw_lay.addLayout(rw_row)
 
-    def _baue_moral_musik_werte(self, ctx):
+    def _build_moral_music_values(self, ctx):
         # --- setMorale: Modus + Spieler (inkl. "Alle") ---
         # setMorale: mode + player (incl. "all")
         self.morale_mode = QComboBox()
@@ -592,7 +592,7 @@ class _FelderMixin:
         stats_lay.addWidget(self.stats_tree)
         stats_lay.addLayout(stats_row)
 
-    def _baue_reparatur_und_bedingung(self, ctx):
+    def _build_repair_and_condition(self, ctx):
         diff_values = self._diff_values
         # --- repairBuildings v2: Zonenliste + Schwellenliste + Standard ---
         # repairBuildings v2: zone list + threshold list + default
@@ -664,10 +664,10 @@ class _FelderMixin:
         # Picken ueber den allgemeinen Punkt-Pick: der schreibt direkt in
         # condition_spec, ein Neuaufbau der Karte schadet dann nicht.
         # Picks go through the generic point pick writing into condition_spec.
-        kann = isinstance(ctx, dict) and callable(ctx.get("on_punkt_pick"))
+        can = isinstance(ctx, dict) and callable(ctx.get("on_punkt_pick"))
         self.cond_editor = ConditionFormWidget(
-            diff_values=diff_values, show_pick_buttons=kann)
-        self.cond_editor.pick_requested.connect(self._bedingung_pick)
+            diff_values=diff_values, show_pick_buttons=can)
+        self.cond_editor.pick_requested.connect(self._condition_pick)
         cond_groups = [name for name, _t in
                        (ctx.get("all_command_groups") or [] if isinstance(ctx, dict) else [])]
         cond_units = list(ctx.get("named_units") or [] if isinstance(ctx, dict) else [])

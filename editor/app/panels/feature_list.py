@@ -22,8 +22,8 @@ import mapgen
 
 # Reihenfolge bestimmt die Knopfreihe.
 # Order determines the row of buttons.
-KINDS = [mapgen.FEAT_TAL, mapgen.FEAT_BERG, mapgen.FEAT_PLATEAU,
-         mapgen.FEAT_FREI, mapgen.FEAT_ENGE]
+KINDS = [mapgen.FEAT_VALLEY, mapgen.FEAT_MOUNTAIN, mapgen.FEAT_PLATEAU,
+         mapgen.FEAT_FREE, mapgen.FEAT_NARROW]
 
 # Sektoren im Uhrzeigersinn, wie sie im Auswahlfeld erscheinen sollen.
 # Sectors clockwise, in the order they should appear in the combo box.
@@ -38,7 +38,7 @@ class FeatureList(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._items: list[mapgen.Feature] = []
-        self._laden = False
+        self._load = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -105,9 +105,9 @@ class FeatureList(QWidget):
 
     # ------------------------------------------------------------------
     def _add(self, kind: str) -> None:
-        vorgabe = {"tal": ("w", "o"), "enge": ("n", "s")}.get(kind, ("c", ""))
-        self._items.append(mapgen.Feature(kind=kind, where=vorgabe[0],
-                                          to=vorgabe[1], size=0.5))
+        preset = {"tal": ("w", "o"), "enge": ("n", "s")}.get(kind, ("c", ""))
+        self._items.append(mapgen.Feature(kind=kind, where=preset[0],
+                                          to=preset[1], size=0.5))
         self._refill()
         self.list.setCurrentRow(len(self._items) - 1)
         self.changed.emit()
@@ -120,44 +120,44 @@ class FeatureList(QWidget):
             self.changed.emit()
 
     def _refill(self) -> None:
-        self._laden = True
+        self._load = True
         row = self.list.currentRow()
         self.list.clear()
         for feat in self._items:
-            self.list.addItem(QListWidgetItem(self._beschriftung(feat)))
+            self.list.addItem(QListWidgetItem(self._label(feat)))
         if self._items:
             self.list.setCurrentRow(min(max(row, 0), len(self._items) - 1))
-        self._laden = False
+        self._load = False
         self._update_editor()
 
-    def _beschriftung(self, feat) -> str:
-        teile = [tr(f"newmap.feat_{feat.kind}")]
-        lage = tr(f"newmap.sector_{feat.where or 'any'}")
-        if feat.kind in (mapgen.FEAT_TAL, mapgen.FEAT_ENGE):
-            ziel = tr(f"newmap.sector_{feat.to or 'any'}")
-            lage = f"{lage} → {ziel}"
-        teile.append(lage)
-        teile.append(tr("newmap.feat_size_klein") if feat.size < 0.34 else
+    def _label(self, feat) -> str:
+        parts = [tr(f"newmap.feat_{feat.kind}")]
+        position = tr(f"newmap.sector_{feat.where or 'any'}")
+        if feat.kind in (mapgen.FEAT_VALLEY, mapgen.FEAT_NARROW):
+            target_ = tr(f"newmap.sector_{feat.to or 'any'}")
+            position = f"{position} → {target_}"
+        parts.append(position)
+        parts.append(tr("newmap.feat_size_klein") if feat.size < 0.34 else
                      tr("newmap.feat_size_gross") if feat.size > 0.66 else
                      tr("newmap.feat_size_mittel"))
-        if feat.kind == mapgen.FEAT_TAL and feat.lava:
-            teile.append(tr("newmap.feat_lava"))
-        return " · ".join(teile)
+        if feat.kind == mapgen.FEAT_VALLEY and feat.lava:
+            parts.append(tr("newmap.feat_lava"))
+        return " · ".join(parts)
 
     def _on_select(self, row: int) -> None:
-        if self._laden:
+        if self._load:
             return
         self._update_editor()
 
     def _update_editor(self) -> None:
         row = self.list.currentRow()
-        gueltig = 0 <= row < len(self._items)
-        self.editor.setVisible(gueltig)
-        self.remove_btn.setEnabled(gueltig)
-        if not gueltig:
+        valid = 0 <= row < len(self._items)
+        self.editor.setVisible(valid)
+        self.remove_btn.setEnabled(valid)
+        if not valid:
             return
         feat = self._items[row]
-        self._laden = True
+        self._load = True
         self.where.setCurrentIndex(max(0, self.where.findData(feat.where)))
         self.to.setCurrentIndex(max(0, self.to.findData(feat.to)))
         self.size.setValue(int(round(100 * feat.size)))
@@ -166,22 +166,22 @@ class FeatureList(QWidget):
         # Richtung. Lava nur beim Tal.
         # Target sector only for valley and choke point -- a mountain has no
         # direction. Lava only for the valley.
-        richtung = feat.kind in (mapgen.FEAT_TAL, mapgen.FEAT_ENGE)
-        self.to.setVisible(richtung)
-        self.to_label.setVisible(richtung)
-        self.lava.setVisible(feat.kind == mapgen.FEAT_TAL)
-        self._laden = False
+        direction = feat.kind in (mapgen.FEAT_VALLEY, mapgen.FEAT_NARROW)
+        self.to.setVisible(direction)
+        self.to_label.setVisible(direction)
+        self.lava.setVisible(feat.kind == mapgen.FEAT_VALLEY)
+        self._load = False
 
     def _on_edit(self) -> None:
         row = self.list.currentRow()
-        if self._laden or not (0 <= row < len(self._items)):
+        if self._load or not (0 <= row < len(self._items)):
             return
         feat = self._items[row]
         feat.where = self.where.currentData() or ""
         feat.to = self.to.currentData() or ""
         feat.size = self.size.value() / 100.0
         feat.lava = self.lava.isChecked()
-        self._laden = True
-        self.list.item(row).setText(self._beschriftung(feat))
-        self._laden = False
+        self._load = True
+        self.list.item(row).setText(self._label(feat))
+        self._load = False
         self.changed.emit()

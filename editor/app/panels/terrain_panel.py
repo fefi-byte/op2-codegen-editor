@@ -24,8 +24,8 @@ from PySide6.QtWidgets import QButtonGroup, QGridLayout
 from ..common import *
 from ..style import apply_role
 from ..paint_layers import (
-    B_TIEF, B_ERDE, B_FELS, B_SAND, B_BEWUCHS, B_SCHNEE,
-    B_VULKAN, B_LAVA, B_BAU, B_KLIPPE,
+    B_DEEP, B_EARTH, B_ROCK, B_SAND, B_VEGETATION, B_SNOW,
+    B_VOLCANO, B_LAVA, B_BUILD, B_CLIFF,
 )
 
 # Pinsel in Anzeigereihenfolge: erst der Radierer, dann die Boeden, dann die
@@ -33,32 +33,32 @@ from ..paint_layers import (
 # Brushes in display order: the eraser first, then grounds, then special areas.
 # The colour is just the button marker.
 BRUSH_ORDER: list[tuple[str, str]] = [
-    (B_TIEF,    "#6e7a86"),
-    (B_ERDE,    "#9a8358"),
-    (B_FELS,    "#6f7a72"),
+    (B_DEEP,    "#6e7a86"),
+    (B_EARTH,    "#9a8358"),
+    (B_ROCK,    "#6f7a72"),
     (B_SAND,    "#c8862f"),
-    (B_BEWUCHS, "#6f8f4a"),
-    (B_SCHNEE,  "#cfd8e0"),
-    (B_VULKAN,  "#b4462a"),
+    (B_VEGETATION, "#6f8f4a"),
+    (B_SNOW,  "#cfd8e0"),
+    (B_VOLCANO,  "#b4462a"),
     (B_LAVA,    "#d4622a"),
-    (B_BAU,     "#4f86c6"),
-    (B_KLIPPE,  "#a08050"),
+    (B_BUILD,     "#4f86c6"),
+    (B_CLIFF,  "#a08050"),
 ]
 
 # Pinsel, die punktuell wirken statt flaechig -- dafuer ist eine Pinselgroesse
 # sinnlos.
 # Brushes that act on a point rather than an area -- a brush size makes no
 # sense for those.
-PUNKT_PINSEL = (B_VULKAN, B_KLIPPE)
+POINT_BRUSH = (B_VOLCANO, B_CLIFF)
 
 # Pinsel, die einen Boden malen -- ihr Knopf zeigt eine echte Kachel, und in
 # der Kachel-Palette filtern sie auf diesen Boden.
 # Brushes that paint a ground: their button shows a real tile, and in the
 # tile palette they filter for that ground.
-BODEN_PINSEL = (B_ERDE, B_FELS, B_SAND, B_BEWUCHS, B_SCHNEE)
+GROUND_BRUSH = (B_EARTH, B_ROCK, B_SAND, B_VEGETATION, B_SNOW)
 
-MODUS_MALEN = "malen"
-MODUS_KACHELN = "kacheln"
+MODE_PAINT = "malen"
+MODE_TILES = "kacheln"
 
 
 class TerrainPanel(QWidget):
@@ -69,42 +69,42 @@ class TerrainPanel(QWidget):
         # Klick soll nichts wegnehmen.
         # A ground brush is preselected, not the eraser -- the first click
         # should not take anything away.
-        self._brush = B_ERDE
-        self._modus = MODUS_MALEN
+        self._brush = B_EARTH
+        self._mode = MODE_PAINT
         self._buttons: dict[str, QPushButton] = {}
 
-        aussen = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
 
         # Umschalter: Absicht malen oder Kacheln/Gruppen einzeln setzen.
         # Switch: paint intent, or place tiles/groups one by one.
-        umschalter = QHBoxLayout()
-        umschalter.setSpacing(0)
-        self._modus_knoepfe: dict[str, QPushButton] = {}
-        self._modus_gruppe = QButtonGroup(self)
-        for i, (modus, schl) in enumerate(((MODUS_MALEN, "terrain.mode_paint"),
-                                           (MODUS_KACHELN, "terrain.mode_tiles"))):
-            b = QPushButton(tr(schl))
+        toggler = QHBoxLayout()
+        toggler.setSpacing(0)
+        self._mode_buttons: dict[str, QPushButton] = {}
+        self._mode_group = QButtonGroup(self)
+        for i, (mode_, item_key) in enumerate(((MODE_PAINT, "terrain.mode_paint"),
+                                           (MODE_TILES, "terrain.mode_tiles"))):
+            b = QPushButton(tr(item_key))
             b.setCheckable(True)
-            b.setToolTip(tr(schl + "_hint"))
+            b.setToolTip(tr(item_key + "_hint"))
             b.setMinimumHeight(30)
-            rund = ("border-top-left-radius:6px;border-bottom-left-radius:6px;"
+            round_ = ("border-top-left-radius:6px;border-bottom-left-radius:6px;"
                     "border-top-right-radius:0;border-bottom-right-radius:0;" if i == 0 else
                     "border-top-right-radius:6px;border-bottom-right-radius:6px;"
                     "border-top-left-radius:0;border-bottom-left-radius:0;")
             b.setStyleSheet(
-                "QPushButton{font-weight:600;" + rund + "}"
+                "QPushButton{font-weight:600;" + round_ + "}"
                 "QPushButton:checked{background:#f9e2af;color:#1e1e2e;border-color:#f9e2af;}")
-            b.clicked.connect(lambda _=False, m=modus: self.set_modus(m))
-            self._modus_gruppe.addButton(b)
-            umschalter.addWidget(b, 1)
-            self._modus_knoepfe[modus] = b
-        aussen.addLayout(umschalter)
+            b.clicked.connect(lambda _=False, m=mode_: self.set_mode(m))
+            self._mode_group.addButton(b)
+            toggler.addWidget(b, 1)
+            self._mode_buttons[mode_] = b
+        outer.addLayout(toggler)
 
         # --- Malen ---
-        self.mal_box = QWidget()
-        lay = QVBoxLayout(self.mal_box)
+        self.times_box = QWidget()
+        lay = QVBoxLayout(self.times_box)
         lay.setContentsMargins(0, 0, 0, 0)
-        aussen.addWidget(self.mal_box)
+        outer.addWidget(self.times_box)
 
         lbl = QLabel(tr("terrain.lbl_brushes"))
         lbl.setProperty("role", "section")
@@ -112,10 +112,10 @@ class TerrainPanel(QWidget):
 
         raster = QGridLayout()
         raster.setSpacing(3)
-        for i, (brush, farbe) in enumerate(BRUSH_ORDER):
+        for i, (brush, color_) in enumerate(BRUSH_ORDER):
             btn = QPushButton(tr(f"terrain.brush_{brush}"))
             btn.setCheckable(True)
-            btn.setIcon(self._farbmarke(farbe))
+            btn.setIcon(self._color_mark(color_))
             btn.setIconSize(QSize(18, 18))
             btn.setMinimumHeight(28)
             btn.setStyleSheet("QPushButton:checked{background:#45475a;border:2px solid #f9e2af;"
@@ -142,46 +142,46 @@ class TerrainPanel(QWidget):
         # Bedienfeld der Klippenlinie. Nur sichtbar, wenn der Klippenpinsel
         # gewaehlt ist -- sonst steht es nutzlos im Weg.
         # Cliff line controls. Only visible with the cliff brush selected.
-        self.klippen_box = QWidget()
-        kl = QVBoxLayout(self.klippen_box)
+        self.cliffs_box = QWidget()
+        kl = QVBoxLayout(self.cliffs_box)
         kl.setContentsMargins(0, 4, 0, 4)
         kform = QFormLayout()
-        self.klippen_seite_wahl = QComboBox()
-        for wert in ("links", "rechts", "oben", "unten"):
-            self.klippen_seite_wahl.addItem(tr(f"terrain.klippe_{wert}"), wert)
-        self.klippen_seite_wahl.setToolTip(tr("terrain.klippe_seite_hint"))
-        kform.addRow(tr("terrain.klippe_seite"), self.klippen_seite_wahl)
+        self.cliffs_side_choice = QComboBox()
+        for value_ in ("links", "rechts", "oben", "unten"):
+            self.cliffs_side_choice.addItem(tr(f"terrain.klippe_{value_}"), value_)
+        self.cliffs_side_choice.setToolTip(tr("terrain.klippe_seite_hint"))
+        kform.addRow(tr("terrain.klippe_seite"), self.cliffs_side_choice)
         # Wandhoehe: "wie Karte" misst die vorhandenen Klippen.
         # Wall height: "like map" measures the cliffs already there.
-        self.klippen_hoehe_wahl = QComboBox()
-        self.klippen_hoehe_wahl.addItem(tr("terrain.klippe_hoehe_karte"), None)
+        self.cliffs_height_choice = QComboBox()
+        self.cliffs_height_choice.addItem(tr("terrain.klippe_hoehe_karte"), None)
         for n in (3, 4, 5, 6):
-            self.klippen_hoehe_wahl.addItem(tr("terrain.klippe_hoehe_n", n=n), n)
-        self.klippen_hoehe_wahl.setToolTip(tr("terrain.klippe_hoehe_hint"))
-        kform.addRow(tr("terrain.klippe_hoehe"), self.klippen_hoehe_wahl)
+            self.cliffs_height_choice.addItem(tr("terrain.klippe_hoehe_n", n=n), n)
+        self.cliffs_height_choice.setToolTip(tr("terrain.klippe_hoehe_hint"))
+        kform.addRow(tr("terrain.klippe_hoehe"), self.cliffs_height_choice)
         kl.addLayout(kform)
-        knopfreihe = QHBoxLayout()
-        self.btn_klippe_setzen = QPushButton(tr("terrain.klippe_setzen"))
-        self.btn_klippe_setzen.setToolTip(tr("terrain.klippe_setzen_hint"))
-        self.btn_klippe_setzen.clicked.connect(self._window._klippe_setzen)
+        button_row = QHBoxLayout()
+        self.btn_cliff_set = QPushButton(tr("terrain.klippe_setzen"))
+        self.btn_cliff_set.setToolTip(tr("terrain.klippe_setzen_hint"))
+        self.btn_cliff_set.clicked.connect(self._window._cliff_set)
         # Seite oder Hoehe gewechselt: die Live-Vorschau neu rechnen.
-        for wahl in (self.klippen_seite_wahl, self.klippen_hoehe_wahl):
-            wahl.currentIndexChanged.connect(
-                lambda *_: self._window._klippen_live_planen(
-                    self._window._klippen_live_ziel, neu=True))
-        apply_role(self.btn_klippe_setzen, "primary")
-        knopfreihe.addWidget(self.btn_klippe_setzen, 1)
-        self.btn_klippe_weg = QPushButton(tr("terrain.klippe_verwerfen"))
-        self.btn_klippe_weg.clicked.connect(self._window._klippen_verwerfen)
-        knopfreihe.addWidget(self.btn_klippe_weg, 1)
-        kl.addLayout(knopfreihe)
-        self.klippen_info = QLabel(tr("terrain.klippe_punkte", n=0))
-        self.klippen_info.setWordWrap(True)
-        self.klippen_info.setProperty("secondary", "true")
-        kl.addWidget(self.klippen_info)
-        lay.addWidget(self.klippen_box)
-        self.klippen_box.setVisible(False)
-        self.klippen_punkte_geaendert(0)
+        for choice in (self.cliffs_side_choice, self.cliffs_height_choice):
+            choice.currentIndexChanged.connect(
+                lambda *_: self._window._cliffs_live_plan(
+                    self._window._cliffs_live_target, new_value=True))
+        apply_role(self.btn_cliff_set, "primary")
+        button_row.addWidget(self.btn_cliff_set, 1)
+        self.btn_cliff_path = QPushButton(tr("terrain.klippe_verwerfen"))
+        self.btn_cliff_path.clicked.connect(self._window._cliffs_discard)
+        button_row.addWidget(self.btn_cliff_path, 1)
+        kl.addLayout(button_row)
+        self.cliffs_info = QLabel(tr("terrain.klippe_punkte", n=0))
+        self.cliffs_info.setWordWrap(True)
+        self.cliffs_info.setProperty("secondary", "true")
+        kl.addWidget(self.cliffs_info)
+        lay.addWidget(self.cliffs_box)
+        self.cliffs_box.setVisible(False)
+        self.cliffs_points_changed(0)
 
         self.info = QLabel("")
         self.info.setWordWrap(True)
@@ -189,12 +189,12 @@ class TerrainPanel(QWidget):
         lay.addWidget(self.info)
 
         # --- Kacheln & Gruppen ---
-        from .kachel_palette import KachelPalette
-        self.palette = KachelPalette(window)
-        self.palette.auswahl_geaendert.connect(self._kachel_gewaehlt)
+        from .tile_palette import TilePalette
+        self.palette = TilePalette(window)
+        self.palette.selection_changed.connect(self._tile_chosen)
         self.palette.setVisible(False)
-        aussen.addWidget(self.palette, 1)
-        lay = aussen
+        outer.addWidget(self.palette, 1)
+        lay = outer
 
         # Overlay-Schalter: das Einfaerben hilft beim Malen, verdeckt aber die
         # Kachelgrafik -- deshalb abschaltbar, ohne den Tab verlassen zu muessen.
@@ -227,31 +227,31 @@ class TerrainPanel(QWidget):
         # Laden einer fremden Karte oder nach vielen Einzelstrichen.
         # Recompute the transitions of the whole map. Useful after loading a
         # foreign map or after many individual strokes.
-        self.btn_aufraeumen = QPushButton(tr("terrain.btn_aufraeumen"))
-        self.btn_aufraeumen.setToolTip(tr("terrain.btn_aufraeumen_hint"))
-        self.btn_aufraeumen.clicked.connect(self._window._uebergaenge_aufraeumen)
-        lay.addWidget(self.btn_aufraeumen)
+        self.btn_cleanup = QPushButton(tr("terrain.btn_aufraeumen"))
+        self.btn_cleanup.setToolTip(tr("terrain.btn_aufraeumen_hint"))
+        self.btn_cleanup.clicked.connect(self._window._transitions_cleanup)
+        lay.addWidget(self.btn_cleanup)
 
-        self.legende = self._build_legend()
-        lay.addWidget(self.legende)
-        self.legende.setVisible(False)
+        self.legend = self._build_legend()
+        lay.addWidget(self.legend)
+        self.legend.setVisible(False)
         self.overlay_mode.setEnabled(False)
-        self._dehnung = QWidget()
-        lay.addWidget(self._dehnung, 1)
+        self._stretch = QWidget()
+        lay.addWidget(self._stretch, 1)
 
         self.hint = QLabel(tr("terrain.hint"))
         self.hint.setWordWrap(True)
         self.hint.setProperty("secondary", "true")
         lay.addWidget(self.hint)
 
-        self._modus_knoepfe[MODUS_MALEN].setChecked(True)
-        self.set_brush(B_ERDE)
+        self._mode_buttons[MODE_PAINT].setChecked(True)
+        self.set_brush(B_EARTH)
 
     # ------------------------------------------------------------------
     @staticmethod
-    def _farbmarke(farbe: str) -> QIcon:
+    def _color_mark(color_: str) -> QIcon:
         pix = QPixmap(14, 14)
-        pix.fill(QColor(farbe))
+        pix.fill(QColor(color_))
         return QIcon(pix)
 
     def _build_legend(self) -> QWidget:
@@ -260,58 +260,58 @@ class TerrainPanel(QWidget):
         grid = QGridLayout(box)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(2)
-        for i, (klasse, farbe) in enumerate(SPEED_COLORS.items()):
-            marke = QLabel()
-            marke.setFixedSize(14, 14)
-            marke.setStyleSheet(f"background:{QColor(*farbe).name()};border:1px solid #333;")
-            grid.addWidget(marke, i // 2, (i % 2) * 2)
-            grid.addWidget(QLabel(tr(f"terrain.speed_{klasse}")), i // 2, (i % 2) * 2 + 1)
+        for i, (category, color_) in enumerate(SPEED_COLORS.items()):
+            mark = QLabel()
+            mark.setFixedSize(14, 14)
+            mark.setStyleSheet(f"background:{QColor(*color_).name()};border:1px solid #333;")
+            grid.addWidget(mark, i // 2, (i % 2) * 2)
+            grid.addWidget(QLabel(tr(f"terrain.speed_{category}")), i // 2, (i % 2) * 2 + 1)
         return box
 
     # ------------------------------------------------------------------
     # ------------------------------------------------------------------
     # Modus / mode
 
-    def modus(self) -> str:
-        return self._modus
+    def mode_(self) -> str:
+        return self._mode
 
-    def set_modus(self, modus: str) -> None:
-        self._modus = modus
-        self._modus_knoepfe[modus].setChecked(True)
-        kacheln = modus == MODUS_KACHELN
-        if not kacheln and self.palette.paket_btn.isChecked():
-            self.palette.paket_btn.setChecked(False)
-        self.mal_box.setVisible(not kacheln)
-        self.palette.setVisible(kacheln)
-        self._dehnung.setVisible(not kacheln)
-        self.hint.setVisible(not kacheln)
-        if kacheln:
-            self.palette.laden()
+    def set_mode(self, mode_: str) -> None:
+        self._mode = mode_
+        self._mode_buttons[mode_].setChecked(True)
+        tile_list = mode_ == MODE_TILES
+        if not tile_list and self.palette.package_btn.isChecked():
+            self.palette.package_btn.setChecked(False)
+        self.times_box.setVisible(not tile_list)
+        self.palette.setVisible(tile_list)
+        self._stretch.setVisible(not tile_list)
+        self.hint.setVisible(not tile_list)
+        if tile_list:
+            self.palette.load_data()
             # Der gewaehlte Boden filtert die Palette: Erde -> alles mit Erde.
             # The chosen ground filters the palette: mud -> everything with mud.
-            if self._brush in BODEN_PINSEL:
-                self.palette.set_familie(self._brush)
+            if self._brush in GROUND_BRUSH:
+                self.palette.set_family(self._brush)
         w = self._window
-        if hasattr(w, "_klippen_verwerfen") and kacheln and getattr(w, "_klippen_punkte", None):
-            w._klippen_verwerfen()
-        if hasattr(w, "_terrain_modus_gewechselt"):
-            w._terrain_modus_gewechselt()
+        if hasattr(w, "_cliffs_discard") and tile_list and getattr(w, "_cliffs_points", None):
+            w._cliffs_discard()
+        if hasattr(w, "_terrain_mode_switched"):
+            w._terrain_mode_switched()
 
-    def kachel_stempel(self):
+    def tile_stamp(self):
         """Gewaehlter Stempel der Palette (nur im Kachelmodus)."""
-        return self.palette.stempel() if self._modus == MODUS_KACHELN else None
+        return self.palette.stamp() if self._mode == MODE_TILES else None
 
-    def _kachel_gewaehlt(self, _stempel):
-        if hasattr(self._window, "_gelaende_banner_aktualisieren"):
-            self._window._gelaende_banner_aktualisieren()
+    def _tile_chosen(self, _stamp):
+        if hasattr(self._window, "_terrain_banner_update"):
+            self._window._terrain_banner_update()
 
-    def _kachel_symbole(self):
+    def _tile_symbols(self):
         """Bodenpinsel mit echter Kachel statt Farbfleck."""
         if getattr(self._window, "map", None) is None:
             return
-        self.palette.laden()
-        for brush in BODEN_PINSEL:
-            pm = self.palette.repraesentant(brush)
+        self.palette.load_data()
+        for brush in GROUND_BRUSH:
+            pm = self.palette.representative(brush)
             if pm is not None and brush in self._buttons:
                 self._buttons[brush].setIcon(QIcon(pm))
 
@@ -319,34 +319,34 @@ class TerrainPanel(QWidget):
         self._brush = brush
         for key, btn in self._buttons.items():
             btn.setChecked(key == brush)
-        self.brush_size.setEnabled(brush not in PUNKT_PINSEL)
-        self.klippen_box.setVisible(brush == B_KLIPPE)
-        if hasattr(self._window, "_gelaende_banner_aktualisieren"):
-            self._window._gelaende_banner_aktualisieren()
+        self.brush_size.setEnabled(brush not in POINT_BRUSH)
+        self.cliffs_box.setVisible(brush == B_CLIFF)
+        if hasattr(self._window, "_terrain_banner_update"):
+            self._window._terrain_banner_update()
         self._update_info()
 
     def selected_brush(self) -> str:
         return self._brush
 
-    def klippen_seite(self) -> str:
+    def cliffs_side(self) -> str:
         """Auf welcher Seite der gezeichneten Linie liegt das Hochland?"""
-        return self.klippen_seite_wahl.currentData() or "links"
+        return self.cliffs_side_choice.currentData() or "links"
 
-    def klippen_hoehe(self):
+    def cliffs_height(self):
         """Gewaehlte Wandhoehe in Zellen, oder None fuer "wie Karte"."""
-        return self.klippen_hoehe_wahl.currentData()
+        return self.cliffs_height_choice.currentData()
 
-    def klippen_hoehe_gemessen(self, zellen) -> None:
+    def cliffs_height_measured(self, cell_list) -> None:
         """Den gemessenen Wert hinter "wie Karte" zeigen."""
-        text = (tr("terrain.klippe_hoehe_karte") if zellen is None else
+        text = (tr("terrain.klippe_hoehe_karte") if cell_list is None else
                 tr("terrain.klippe_hoehe_karte_wert",
-                   n=f"{zellen:.1f}".replace(".", ",")))
-        self.klippen_hoehe_wahl.setItemText(0, text)
+                   n=f"{cell_list:.1f}".replace(".", ",")))
+        self.cliffs_height_choice.setItemText(0, text)
 
-    def klippen_punkte_geaendert(self, n: int) -> None:
+    def cliffs_points_changed(self, n: int) -> None:
         """Anzahl gesetzter Stuetzpunkte anzeigen."""
-        self.klippen_info.setText(tr("terrain.klippe_punkte", n=n))
-        self.btn_klippe_setzen.setEnabled(n >= 2)
+        self.cliffs_info.setText(tr("terrain.klippe_punkte", n=n))
+        self.btn_cliff_set.setEnabled(n >= 2)
 
     def brush_radius(self) -> int:
         return max(1, self.brush_size.value())
@@ -355,8 +355,8 @@ class TerrainPanel(QWidget):
         self.brush_size.setValue(max(1, min(61, size)))
 
     def load(self) -> None:
-        self.palette._karten_marke = None
-        self._kachel_symbole()
+        self.palette._maps_mark = None
+        self._tile_symbols()
         self._update_info()
 
     def refresh(self, *_args) -> None:
@@ -369,13 +369,13 @@ class TerrainPanel(QWidget):
         # The mode box follows the toggle -- a choice without effect only
         # confuses.
         self.overlay_mode.setEnabled(self.overlay_toggle.isChecked())
-        self.legende.setVisible(self.overlay_toggle.isChecked())
+        self.legend.setVisible(self.overlay_toggle.isChecked())
         self._window._set_overlay_options(
             self.overlay_toggle.isChecked(), self.overlay_mode.currentData())
 
     def _update_info(self):
         name = tr(f"terrain.brush_{self._brush}")
-        if self._brush in PUNKT_PINSEL:
+        if self._brush in POINT_BRUSH:
             self.info.setText(tr("terrain.info_point", brush=name))
         else:
             self.info.setText(tr("terrain.info_area", brush=name,

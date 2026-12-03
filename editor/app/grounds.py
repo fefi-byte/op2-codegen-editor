@@ -29,95 +29,95 @@ from . import maplib
 # Grundboden je Standard-Tileset der Originale (well0001..well0012). well0010
 # traegt nur Sonderkacheln und bekommt keinen.
 # Base ground per standard tileset of the originals; well0010 has none.
-TILESET_BODEN = {1: "mud", 2: "mud", 3: "mud", 4: "roc", 5: "roc", 6: "roc", 7: "roc",
+TILESET_GROUND = {1: "mud", 2: "mud", 3: "mud", 4: "roc", 5: "roc", 6: "roc", 7: "roc",
                  8: "san", 9: "san", 11: "sno", 12: "sno"}
 
-ANZAHL = 2048           # Kachelindizes einer Karte / mapping indices of a map
+COUNT = 2048           # Kachelindizes einer Karte / mapping indices of a map
 
 
 @dataclass
-class Vulkan:
+class Volcano:
     name: str
-    breite: int
-    hoehe: int
-    kacheln: np.ndarray     # (hoehe, breite) Kachelindizes
-    zelltypen: np.ndarray   # (hoehe, breite)
+    width_: int
+    height_: int
+    tile_list: np.ndarray     # (hoehe, breite) Kachelindizes
+    cell_types: np.ndarray   # (hoehe, breite)
 
 
-class Boeden:
+class Grounds:
     """Boeden des Profils und die Zuordnung Kachel -> Boden."""
 
-    def __init__(self, profil_json: dict, profil):
-        self.families: list[str] = [profil.ground_id(g) for g in range(profil.ground_count)]
-        self._fuell = [profil.ground_fill_count(g) for g in range(profil.ground_count)]
-        index = {tuple(v): i for i, v in enumerate(profil_json["standardMapping"])}
-        n = max(ANZAHL, len(index))
+    def __init__(self, profile_json: dict, profile_):
+        self.families: list[str] = [profile_.ground_id(g) for g in range(profile_.ground_count)]
+        self._fill = [profile_.ground_fill_count(g) for g in range(profile_.ground_count)]
+        index = {tuple(v): i for i, v in enumerate(profile_json["standardMapping"])}
+        n = max(COUNT, len(index))
         self.family_of = np.full(n, -1, dtype=np.int16)
-        self.ist_uebergang = np.zeros(n, dtype=bool)
+        self.is_transition = np.zeros(n, dtype=bool)
         self.lava = np.zeros(n, dtype=bool)
         self.usage: dict[int, int] = {}
         self.trans: dict[tuple[str, str], list[int]] = {}
         fam = {f: i for i, f in enumerate(self.families)}
 
-        for i, (ts, _img) in enumerate(profil_json["standardMapping"]):
-            b = TILESET_BODEN.get(int(ts))
+        for i, (ts, _img) in enumerate(profile_json["standardMapping"]):
+            b = TILESET_GROUND.get(int(ts))
             if b in fam:
                 self.family_of[i] = fam[b]
 
-        def setze(ts, img, boden):
+        def set_(ts, img, ground):
             i = index.get((int(ts), int(img)))
-            if i is not None and boden in fam:
-                self.family_of[i] = fam[boden]
+            if i is not None and ground in fam:
+                self.family_of[i] = fam[ground]
             return i
 
-        for t in profil_json.get("cliffs", {}).get("tiles", []):
-            setze(t["ts"], t["img"], t.get("family"))
-        gen = profil_json.get("generator", {})
-        for art in ("details", "decorations"):
-            for s in gen.get(art, []):
+        for t in profile_json.get("cliffs", {}).get("tiles", []):
+            set_(t["ts"], t["img"], t.get("family"))
+        gen = profile_json.get("generator", {})
+        for kind_name in ("details", "decorations"):
+            for s in gen.get(kind_name, []):
                 for ts, img, _zt in s["tiles"]:
-                    setze(ts, img, s.get("ground"))
-        for t in profil_json["tiles"]:
+                    set_(ts, img, s.get("ground"))
+        for t in profile_json["tiles"]:
             i = index.get((int(t["ts"]), int(t["img"])))
             if i is None:
                 continue
             if t.get("w"):
                 self.usage[i] = int(t["w"])
             if t["role"] == "transition":
-                self.ist_uebergang[i] = True
+                self.is_transition[i] = True
                 self.family_of[i] = -1
                 self.trans.setdefault((t["a"], t["b"]), []).append(i)
             else:
-                setze(t["ts"], t["img"], t.get("ground"))
+                set_(t["ts"], t["img"], t.get("ground"))
                 if t.get("ground") == "lav":
                     self.lava[i] = True
 
-        self.volcanoes: list[Vulkan] = []
+        self.volcanoes: list[Volcano] = []
         for v in gen.get("volcanoes", []):
             w, h = int(v["w"]), int(v["h"])
             k = np.array([index.get((ts, img), 0) for ts, img, _zt in v["tiles"]], dtype=np.int32)
             z = np.array([zt for _ts, _img, zt in v["tiles"]], dtype=np.int32)
             self.lava[k] = True
-            self.volcanoes.append(Vulkan(v["name"], w, h, k.reshape(h, w), z.reshape(h, w)))
+            self.volcanoes.append(Volcano(v["name"], w, h, k.reshape(h, w), z.reshape(h, w)))
 
-    def familie_nutzbar(self, f: int) -> bool:
+    def family_usable(self, f: int) -> bool:
         """Kann der Pinsel diesen Boden malen (hat er Fuellkacheln)?"""
-        return 0 <= f < len(self._fuell) and self._fuell[f] > 0
+        return 0 <= f < len(self._fill) and self._fill[f] > 0
 
-    def familie(self, kachel: int) -> str:
+    def family_(self, tile: int) -> str:
         """Bodenname einer Kachel oder "" (Uebergang, unbekannt)."""
-        f = int(self.family_of[kachel]) if 0 <= kachel < len(self.family_of) else -1
+        f = int(self.family_of[tile]) if 0 <= tile < len(self.family_of) else -1
         return self.families[f] if 0 <= f < len(self.families) else ""
 
 
-_zwischen: dict = {}
+_between: dict = {}
 
 
-def boeden() -> Boeden:
+def grounds() -> Grounds:
     """Die Boeden des geladenen Profils. RuntimeError ohne OP2MappingLib."""
-    if "b" not in _zwischen:
-        if not maplib.verfuegbar():
-            raise RuntimeError(maplib.fehlt_text())
-        pfad = maplib.profil_pfad()
-        _zwischen["b"] = Boeden(json.loads(pfad.read_text(encoding="utf-8")), maplib.profil())
-    return _zwischen["b"]
+    if "b" not in _between:
+        if not maplib.is_available():
+            raise RuntimeError(maplib.missing_text())
+        file_path = maplib.profile_path()
+        _between["b"] = Grounds(json.loads(file_path.read_text(encoding="utf-8")), maplib.profile_())
+    return _between["b"]

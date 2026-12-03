@@ -14,7 +14,7 @@ from ..common import *
 from ..summary import action_kind_label, action_params_summary
 from ..style import (ACTION_CATEGORY_COLOR, ACTION_SECTION_COLOR, CONDITION_SECTION_COLOR,
                      IF_LOOP_COLOR, SURFACE1, apply_role, tint_button_stylesheet, tint_stylesheet)
-from .action_daten import (
+from .action_data import (
     _NoWheelFilter,
     _DIALOG_KINDS,
     _GROUP_COMMANDS,
@@ -23,32 +23,32 @@ from .action_daten import (
     produce_items_for,
     unit_commands_for,
 )
-from .action_form_felder import _FelderMixin
-from .action_form_listen import _ListenMixin
+from .action_form_fields import _FieldsMixin
+from .action_form_lists import _ListsMixin
 
 
-class DictZiel:
+class DictTarget:
     """Laesst einen Karten-Pick (der x/y/width/height als Attribute setzt) in
     ein dict schreiben -- fuer condition_spec und Designer-Parameter.
     Lets a map pick that sets attributes write into a dict."""
-    _FELDER = ("x", "y", "width", "height")
+    _FIELDS = ("x", "y", "width", "height")
 
-    def __init__(self, daten: dict):
-        object.__setattr__(self, "_d", daten)
+    def __init__(self, data_: dict):
+        object.__setattr__(self, "_d", data_)
 
     def __getattr__(self, name):
-        if name in DictZiel._FELDER:
+        if name in DictTarget._FIELDS:
             return self._d.get(name, 0)
         raise AttributeError(name)
 
-    def __setattr__(self, name, wert):
-        if name in DictZiel._FELDER:
-            self._d[name] = int(wert)
+    def __setattr__(self, name, value_):
+        if name in DictTarget._FIELDS:
+            self._d[name] = int(value_)
         else:
-            object.__setattr__(self, name, wert)
+            object.__setattr__(self, name, value_)
 
 
-class ActionInlineForm(_FelderMixin, _ListenMixin, QWidget):
+class ActionInlineForm(_FieldsMixin, _ListsMixin, QWidget):
     """Inline-Formular zum Bearbeiten einer Aktion direkt in der ActionCard.
 
     Inline form for editing an action directly inside its ActionCard.
@@ -141,15 +141,15 @@ class ActionInlineForm(_FelderMixin, _ListenMixin, QWidget):
         # Die Felder je Aktionsart werden in eigenen Methoden gebaut (frueher
         # ein Block von 800 Zeilen). Reihenfolge unveraendert.
         # Fields per action kind are built in separate methods; order unchanged.
-        self._baue_custom_und_allgemein(ctx)
-        self._baue_mining(ctx)
-        self._baue_zielanzahl(ctx)
-        self._baue_wellen_und_gruppen(ctx)
-        self._baue_befehle(ctx)
-        self._baue_patrouille_und_wellen(ctx)
-        self._baue_listen_einheiten_bauten(ctx)
-        self._baue_moral_musik_werte(ctx)
-        self._baue_reparatur_und_bedingung(ctx)
+        self._build_custom_and_general(ctx)
+        self._build_mining(ctx)
+        self._build_target_count(ctx)
+        self._build_waves_and_groups(ctx)
+        self._build_commands(ctx)
+        self._build_patrol_and_waves(ctx)
+        self._build_lists_units_buildings(ctx)
+        self._build_moral_music_values(ctx)
+        self._build_repair_and_condition(ctx)
 
         # Immer sichtbares, optionales Kommentarfeld (nicht in _rows, damit
         # _update es nie ausblendet).
@@ -160,8 +160,8 @@ class ActionInlineForm(_FelderMixin, _ListenMixin, QWidget):
 
         # op2-ki-Befehl: eigenes Unterformular (Phase, Angriff, Verteidigung ...)
         # op2-ki command: own sub-form
-        from .action_op2ki import Op2kiAktionForm
-        self.op2ki_editor = Op2kiAktionForm(ctx)
+        from .action_op2ki import Op2kiActionForm
+        self.op2ki_editor = Op2kiActionForm(ctx)
         self.form = QFormLayout()
         # Label ueber dem Widget: macht die Formularspalte deutlich schmaler.
         # Label above the widget: makes the form column much narrower.
@@ -295,8 +295,8 @@ class ActionInlineForm(_FelderMixin, _ListenMixin, QWidget):
 
         # Schleifen-Einheit mit dem Namen, der an dieser Stelle gilt.
         # Loop-unit entries show the name valid at this spot.
-        tiefe = ctx.get("foreach_tiefe", 0) if isinstance(ctx, dict) else None
-        from .action_daten import schleifen_ref_text
+        depth = ctx.get("foreach_tiefe", 0) if isinstance(ctx, dict) else None
+        from .action_data import loops_ref_text
         for cb in (getattr(self, n, None) for n in
                    ("mine_ref", "smelter_ref", "unit_ref", "cmd_unit_target")):
             if cb is None:
@@ -304,7 +304,7 @@ class ActionInlineForm(_FelderMixin, _ListenMixin, QWidget):
             for ref in ("<loop>", "<loop:outer>"):
                 i = cb.findData(ref)
                 if i >= 0:
-                    cb.setItemText(i, schleifen_ref_text(ref, tiefe))
+                    cb.setItemText(i, loops_ref_text(ref, depth))
 
         # Auswahllisten nicht nach ihrem laengsten Eintrag bemessen -- sonst
         # ragen Zeilen mit mehreren Listen im Seitenbereich ueber den Rand.
@@ -417,7 +417,7 @@ class ActionInlineForm(_FelderMixin, _ListenMixin, QWidget):
                 sx.setValue(int(pos.get("x", 0))); sy.setValue(int(pos.get("y", 0)))
                 sx.valueChanged.connect(self._save); sy.valueChanged.connect(self._save)
                 h.addWidget(sx, 1); h.addWidget(sy, 1)
-                if self._punkt_cb() is not None:
+                if self._point_cb() is not None:
                     pk = QPushButton("📍"); pk.setFixedWidth(28)
                     pk.setToolTip(tr("triggers.tip_pick_map"))
                     pk.clicked.connect(lambda _=False, n=pname: self._custom_pick(n))
@@ -451,7 +451,7 @@ class ActionInlineForm(_FelderMixin, _ListenMixin, QWidget):
                 self.custom_form.addRow(f"{pname}:", sp)
                 self._custom_widgets[pname] = (ptype, sp)
 
-    def _punkt_cb(self):
+    def _point_cb(self):
         cb = self.ctx.get("on_punkt_pick") if isinstance(self.ctx, dict) else None
         return cb if callable(cb) else None
 
@@ -463,11 +463,11 @@ class ActionInlineForm(_FelderMixin, _ListenMixin, QWidget):
         pos = dict(args.get(pname) or {}) if isinstance(args.get(pname), dict) else {}
         args[pname] = pos
         a.custom_args = args
-        cb = self._punkt_cb()
+        cb = self._point_cb()
         if cb is not None:
-            cb(DictZiel(pos), "point", None, a)
+            cb(DictTarget(pos), "point", None, a)
 
-    def _bedingung_pick(self, modus):
+    def _condition_pick(self, mode_):
         """Punkt/Bereich der eingebetteten Sieg-/Niederlage-Bedingung picken."""
         self._save()
         a = self._action
@@ -475,9 +475,9 @@ class ActionInlineForm(_FelderMixin, _ListenMixin, QWidget):
         if not isinstance(spec, dict):
             spec = {}
             a.condition_spec = spec
-        cb = self._punkt_cb()
+        cb = self._point_cb()
         if cb is not None:
-            cb(DictZiel(spec), modus, None, a)
+            cb(DictTarget(spec), mode_, None, a)
 
     def _collect_custom_args(self) -> dict:
         out = {}
@@ -812,7 +812,7 @@ class ActionInlineForm(_FelderMixin, _ListenMixin, QWidget):
             self.cond_editor.load(Condition(kind=spec.get("kind", "time")))
         self.cond_editor.set_objective_visible(a.kind != "addDefeat")
         if a.kind == "op2ki":
-            self.op2ki_editor.laden(a)
+            self.op2ki_editor.load_data(a)
         self._loading = False
         self._update()
 
@@ -965,10 +965,10 @@ class ActionInlineForm(_FelderMixin, _ListenMixin, QWidget):
             self.cond_editor.set_objective_visible(k == "addVictory")
             a.condition_spec = asdict(self.cond_editor.make())
         elif k == "op2ki":
-            if self.op2ki_editor._aktion is not a:
-                self.op2ki_editor.laden(a)
+            if self.op2ki_editor._cur_action is not a:
+                self.op2ki_editor.load_data(a)
             d = self.op2ki_editor._d
-            d.clear(); d.update(self.op2ki_editor.daten())
+            d.clear(); d.update(self.op2ki_editor.data_())
             a.op2ki = d
         if k in ("unitCmd", "fightGroupCmd"):
             a.patrol_points = self._patrol_points()

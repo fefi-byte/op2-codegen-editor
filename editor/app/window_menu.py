@@ -54,7 +54,7 @@ class _MenuMixin:
         # Used to sit in the toolbar next to Build and Test; one misclick wiped
         # all objects and groups including the undo history.
         a = QAction(tr("window.menu_clear_objects"), self)
-        a.triggered.connect(self.clear_objects_fragen)
+        a.triggered.connect(self.clear_objects_ask)
         edit_menu.addAction(a)
 
         view_menu = self.menuBar().addMenu(tr("window.menu_view"))
@@ -133,7 +133,7 @@ class _MenuMixin:
         tb.setMovable(False)
         tb.setToolButtonStyle(Qt.ToolButtonTextOnly)
         self.addToolBar(tb)
-        self._baue_kopfleiste(tb)
+        self._build_header_bar(tb)
 
     def _escape_pressed(self):
         """Abbruch in der Reihenfolge: Karten-Pick, Bereichsauswahl, Platzieren."""
@@ -162,25 +162,25 @@ class _MenuMixin:
         # Projektdatei fehlt (Ordner verschoben/geloescht): Grundbaum zeigen;
         # beim Speichern legt das Projekt seine Datei daraus neu an.
         # Project file missing: show the base tree instead.
-        grund = TECHS_DIR / "multitek.txt"
-        return grund if grund.is_file() else None
+        reason = TECHS_DIR / "multitek.txt"
+        return reason if reason.is_file() else None
 
     def open_techtree(self):
         """In den Modus Tech Tree wechseln. Switch to Tech Tree mode."""
-        self._modus_setzen("techtree")
+        self._mode_set("techtree")
 
-    def _techtree_seite_holen(self):
+    def _techtree_side_fetch(self):
         """Die Forschungsbaum-Seite (beim ersten Mal anlegen und laden).
 
         The tech tree page, created and loaded on first use."""
-        if self._techtree_seite is None:
+        if self._techtree_side is None:
             from .techtree_window import TechTreePage
-            self._techtree_seite = TechTreePage(
+            self._techtree_side = TechTreePage(
                 self, self._techtree_file(), TECHS_DIR, CONTENT_ROOT / "base" / "sheets")
-            self._mitte.addWidget(self._techtree_seite)
+            self._center.addWidget(self._techtree_side)
         else:
-            self._techtree_seite.load_for_mission(self._techtree_file())
-        return self._techtree_seite
+            self._techtree_side.load_for_mission(self._techtree_file())
+        return self._techtree_side
 
     def show_about(self):
         from .dialogs.about import AboutDialog

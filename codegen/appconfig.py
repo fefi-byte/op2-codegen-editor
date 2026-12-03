@@ -89,7 +89,7 @@ def op2sdk_dir() -> Path:
     return base_dir() / "OP2MissionSDK"
 
 
-class BuildFehler(SystemExit):
+class BuildError(SystemExit):
     """Build-Fehler mit Schluessel fuer die Sprachdateien ([build_errors]).
 
     Der Editor zeigt ihn in der Oberflaechensprache (tr("build_errors.<key>",
@@ -101,10 +101,10 @@ class BuildFehler(SystemExit):
     German text as before, which must match lang.de.ini.
     """
 
-    def __init__(self, key: str, text_de: str, **werte):
-        super().__init__(text_de.format(**werte))
+    def __init__(self, key: str, text_de: str, **values_):
+        super().__init__(text_de.format(**values_))
         self.key = key
-        self.werte = werte
+        self.values_ = values_
 
 
 def _load() -> configparser.ConfigParser:
@@ -168,7 +168,7 @@ def op2maplib_dir() -> Path | None:
     return d if (d / "profiles" / "op2.json").is_file() else None
 
 
-def op2maplib_selbst_bauen() -> bool:
+def op2maplib_self_build() -> bool:
     """[build] op2maplib_selbst_bauen: op2maplib.dll aus den Quellen des
     Submoduls bauen (CMake + MSVC), statt die fertige DLL des Submoduls zu nehmen.
 
@@ -179,12 +179,12 @@ def op2maplib_selbst_bauen() -> bool:
     return val in ("1", "true", "ja", "yes")
 
 
-def op2maplib_bauordner() -> Path:
+def op2maplib_build_dir() -> Path:
     """Wohin `op2maplib_dll_bauen` baut (git-ignoriert). Build folder, git-ignored."""
     return base_dir() / "build-op2maplib"
 
 
-def _cmake_suchen() -> str | None:
+def _cmake_search() -> str | None:
     """cmake: PATH, sonst die CMake jeder Visual-Studio-Installation (auch Build
     Tools, Insiders, Program Files (x86)), sonst eine eigene CMake-Installation.
 
@@ -196,16 +196,16 @@ def _cmake_suchen() -> str | None:
     p = shutil.which("cmake")
     if p:
         return p
-    for muster in (r"C:\Program Files*\Microsoft Visual Studio\*\*\Common7\IDE\CommonExtensions"
+    for pattern in (r"C:\Program Files*\Microsoft Visual Studio\*\*\Common7\IDE\CommonExtensions"
                    r"\Microsoft\CMake\CMake\bin\cmake.exe",
                    r"C:\Program Files*\CMake\bin\cmake.exe"):
-        treffer = sorted(glob.glob(muster), reverse=True)   # neuere VS-Versionen zuerst
-        if treffer:
-            return treffer[0]
+        hits = sorted(glob.glob(pattern), reverse=True)   # neuere VS-Versionen zuerst
+        if hits:
+            return hits[0]
     return None
 
 
-def op2maplib_dll_bauen() -> Path:
+def op2maplib_dll_build() -> Path:
     """op2maplib.dll mit CMake aus dem Submodul bauen -> Pfad der DLL.
 
     Gebaut wird nur, wenn die DLL fehlt oder eine Quelldatei neuer ist.
@@ -219,38 +219,38 @@ def op2maplib_dll_bauen() -> Path:
     """
     import struct
     import subprocess
-    quelle = op2maplib_dir()
-    if quelle is None or not (quelle / "CMakeLists.txt").is_file():
+    source_name = op2maplib_dir()
+    if source_name is None or not (source_name / "CMakeLists.txt").is_file():
         raise RuntimeError("OP2MappingLib-Quellen fehlen (Submodul) / sources missing (submodule)")
-    ziel = op2maplib_bauordner()
-    dll = ziel / "bin" / "Release" / "op2maplib.dll"
+    target_ = op2maplib_build_dir()
+    dll = target_ / "bin" / "Release" / "op2maplib.dll"
     if dll.is_file():
-        stand = dll.stat().st_mtime
-        quellen = [quelle / "CMakeLists.txt", *(quelle / "src").rglob("*"), *(quelle / "include").rglob("*")]
-        if all(q.stat().st_mtime <= stand for q in quellen if q.is_file()):
+        state = dll.stat().st_mtime
+        sources = [source_name / "CMakeLists.txt", *(source_name / "src").rglob("*"), *(source_name / "include").rglob("*")]
+        if all(q.stat().st_mtime <= state for q in sources if q.is_file()):
             return dll
-    cmake = _cmake_suchen()
+    cmake = _cmake_search()
     if cmake is None:
         raise RuntimeError("cmake nicht gefunden / not found (Visual Studio mit C++ oder CMake installieren)")
     import shutil
     arch = "x64" if struct.calcsize("P") == 8 else "Win32"
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    konfig = [cmake, "-S", str(quelle), "-B", str(ziel), "-A", arch, "-DOP2MAPLIB_BUILD_TESTS=OFF"]
+    config = [cmake, "-S", str(source_name), "-B", str(target_), "-A", arch, "-DOP2MAPLIB_BUILD_TESTS=OFF"]
 
-    def lauf(cmd):
+    def run_(cmd):
         return subprocess.run(cmd, capture_output=True, text=True, creationflags=flags)
 
-    r = lauf(konfig)
-    if r.returncode != 0 and (ziel / "CMakeCache.txt").is_file():
+    r = run_(config)
+    if r.returncode != 0 and (target_ / "CMakeCache.txt").is_file():
         # Alter Cache, z.B. von einer anderen Visual-Studio-Version: einmal
         # frisch konfigurieren. Stale cache (e.g. another VS version): retry clean.
-        shutil.rmtree(ziel, ignore_errors=True)
-        r = lauf(konfig)
+        shutil.rmtree(target_, ignore_errors=True)
+        r = run_(config)
     if r.returncode == 0:
-        r = lauf([cmake, "--build", str(ziel), "--config", "Release"])
+        r = run_([cmake, "--build", str(target_), "--config", "Release"])
     if r.returncode != 0:
-        ende = "\n".join((r.stdout + r.stderr).strip().splitlines()[-20:])
-        raise RuntimeError(f"op2maplib-Build gescheitert / build failed:\n{ende}")
+        end_part = "\n".join((r.stdout + r.stderr).strip().splitlines()[-20:])
+        raise RuntimeError(f"op2maplib-Build gescheitert / build failed:\n{end_part}")
     if not dll.is_file():
         raise RuntimeError(f"op2maplib.dll nach dem Build nicht gefunden / not found: {dll}")
     return dll
@@ -271,8 +271,8 @@ def op2maplib_dll() -> Path | None:
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
         dll = Path(sys._MEIPASS) / "OP2MappingLib" / "bin" / "op2maplib.dll"
         return dll if dll.is_file() else None
-    if op2maplib_selbst_bauen():
-        return op2maplib_dll_bauen()
+    if op2maplib_self_build():
+        return op2maplib_dll_build()
     d = op2maplib_dir()
     if d is None:
         return None
@@ -290,13 +290,13 @@ def op2maplib_dll() -> Path | None:
     if (sys.platform == "win32" and not os.environ.get("OP2MAPLIB_PATH")
             and b"om_mapgen_generate_learned" not in dll.read_bytes()):
         try:
-            return op2maplib_dll_bauen()
+            return op2maplib_dll_build()
         except RuntimeError as e:
             print("op2maplib.dll ohne Kartengenerator, Bauen gescheitert:", e)
     return dll
 
 
-def op2maplib_aktiv() -> bool:
+def op2maplib_active() -> bool:
     """[terrain] op2maplib: Kartenfunktionen (Neue Karte, Gelaendepinsel,
     Klippen, Aufraeumen) ueber OP2MappingLib (Vorgabe). false schaltet sie ab --
     einen Python-Ersatz gibt es nicht mehr.
@@ -308,7 +308,7 @@ def op2maplib_aktiv() -> bool:
     return val not in ("0", "false", "nein", "no")
 
 
-def op2ki_dateien() -> dict[str, Path] | None:
+def op2ki_files() -> dict[str, Path] | None:
     """Die Header der op2-ki-Schnittstelle ("op2ki.hpp", "op2ki_bruecke.hpp")
     oder None, wenn das op2-ki-Projekt fehlt.
 
@@ -318,8 +318,8 @@ def op2ki_dateien() -> dict[str, Path] | None:
     if d is None:
         return None
     g = d / "missionen" / "gemeinsam"
-    dateien = {name: g / name for name in ("op2ki.hpp", "op2ki_bruecke.hpp")}
-    return dateien if all(p.is_file() for p in dateien.values()) else None
+    file_list = {name: g / name for name in ("op2ki.hpp", "op2ki_bruecke.hpp")}
+    return file_list if all(p.is_file() for p in file_list.values()) else None
 
 
 def op2ki_dll() -> Path:
@@ -332,15 +332,15 @@ def op2ki_dll() -> Path:
     the sources on this PC (needs Rust).
     """
     if _load().get("build", "op2ki_selbst_bauen", fallback="false").strip().lower() in ("1", "true", "ja", "yes"):
-        return op2ki_dll_bauen()
+        return op2ki_dll_build()
     d = op2ki_dir()
     dll = d / "fertig" / "op2ki.dll" if d else None
     if dll is None or not dll.is_file():
-        raise BuildFehler("op2ki_dll_missing", "op2ki.dll fehlt: {path}", path=dll)
+        raise BuildError("op2ki_dll_missing", "op2ki.dll fehlt: {path}", path=dll)
     return dll
 
 
-def op2ki_bauordner() -> Path:
+def op2ki_build_dir() -> Path:
     """Schreibbarer Ordner fuer den Rust-Build der op2ki.dll (cargo target).
 
     Writable folder for the Rust build of op2ki.dll (cargo target dir).
@@ -348,7 +348,7 @@ def op2ki_bauordner() -> Path:
     return base_dir() / "build" / "op2ki"
 
 
-def op2ki_dll_bauen(log=print) -> Path:
+def op2ki_dll_build(log=print) -> Path:
     """op2ki.dll aus dem op2-ki-Projekt auf diesem PC bauen (Rust, 32 Bit).
 
     cargo baut nur neu, was sich geaendert hat -- ein zweiter Aufruf ist schnell.
@@ -363,32 +363,32 @@ def op2ki_dll_bauen(log=print) -> Path:
     import subprocess as _subprocess
     d = op2ki_dir()
     if d is None:
-        raise BuildFehler("op2ki_missing",
+        raise BuildError("op2ki_missing",
                           "op2-ki fehlt (Submodul op2-ki/ oder [paths] op2ki_path).")
     cargo = _shutil.which("cargo")
     if cargo is None:
-        raise BuildFehler("rust_missing",
+        raise BuildError("rust_missing",
                           "Rust fehlt: https://rustup.rs installieren, dann "
                           "'rustup target add i686-pc-windows-msvc'.")
-    ziel = op2ki_bauordner()
-    ziel.mkdir(parents=True, exist_ok=True)
+    target_ = op2ki_build_dir()
+    target_.mkdir(parents=True, exist_ok=True)
     cmd = [cargo, "build", "--release", "-p", "op2ki-dll", "--target", "i686-pc-windows-msvc",
-           "--manifest-path", str(d / "Cargo.toml"), "--target-dir", str(ziel)]
+           "--manifest-path", str(d / "Cargo.toml"), "--target-dir", str(target_)]
     log("op2-ki: " + " ".join(cmd))
     r = _subprocess.run(cmd, cwd=str(d), capture_output=True, text=True,
                         creationflags=getattr(_subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0:
-        ende = "\n".join((r.stderr or r.stdout or "").strip().splitlines()[-25:])
-        if "i686-pc-windows-msvc" in ende and ("not installed" in ende or "can't find crate" in ende):
-            raise BuildFehler("rust_build_failed_target",
+        end_part = "\n".join((r.stderr or r.stdout or "").strip().splitlines()[-25:])
+        if "i686-pc-windows-msvc" in end_part and ("not installed" in end_part or "can't find crate" in end_part):
+            raise BuildError("rust_build_failed_target",
                               "op2ki.dll: Rust-Build gescheitert:\n{details}\n\n"
                               "'rustup target add i686-pc-windows-msvc' ausfuehren.",
-                              details=ende)
-        raise BuildFehler("rust_build_failed",
-                          "op2ki.dll: Rust-Build gescheitert:\n{details}", details=ende)
-    dll = ziel / "i686-pc-windows-msvc" / "release" / "op2ki.dll"
+                              details=end_part)
+        raise BuildError("rust_build_failed",
+                          "op2ki.dll: Rust-Build gescheitert:\n{details}", details=end_part)
+    dll = target_ / "i686-pc-windows-msvc" / "release" / "op2ki.dll"
     if not dll.is_file():
-        raise BuildFehler("op2ki_dll_not_found", "op2ki.dll nicht gefunden: {path}",
+        raise BuildError("op2ki_dll_not_found", "op2ki.dll nicht gefunden: {path}",
                           path=dll)
     return dll
 
@@ -496,7 +496,7 @@ def set_show_grid(on: bool) -> None:
     _save(cp)
 
 
-def netz_threads() -> int:
+def net_threads() -> int:
     """Threads des gelernten Kartengenerators ([ui] netz_threads), 0 = automatisch.
 
     Threads of the learned map generator, 0 = automatic.
@@ -507,7 +507,7 @@ def netz_threads() -> int:
         return 0
 
 
-def set_netz_threads(n: int) -> None:
+def set_net_threads(n: int) -> None:
     """Speichert die Threadzahl zurueck in die config.ini. / Saves the thread count."""
     cp = _load()
     if not cp.has_section("ui"):

@@ -88,7 +88,7 @@ class ConditionsPanel(QWidget):
         form_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         form_scroll.setWidget(form_inner)
 
-        self._listenteil = top
+        self._list_part = top
         splitter = QSplitter(Qt.Vertical)
         splitter.addWidget(top)
         splitter.addWidget(form_scroll)
@@ -102,11 +102,11 @@ class ConditionsPanel(QWidget):
 
     # --- Oeffentliche API / public API ---
 
-    def als_editor(self, an: bool) -> None:
+    def as_editor(self, on_: bool) -> None:
         """Im neuen Layout: nur das Formular zeigen, die Liste steht links in
         der Missionsgliederung. / Show the form only; the list lives in the
         mission outline."""
-        self._listenteil.setVisible(not an)
+        self._list_part.setVisible(not on_)
 
     def load(self):
         """Panel-Inhalt aus dem Fensterzustand neu aufbauen."""

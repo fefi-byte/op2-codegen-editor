@@ -33,13 +33,13 @@ SYM_MIRROR_X = "mirror_x"      # linke Haelfte gespiegelt (2 Spieler)
 SYM_MIRROR_Y = "mirror_y"      # obere Haelfte gespiegelt (2 Spieler)
 
 
-SYM_ROT180 = "rot180"          # punktsymmetrisch (2 Spieler)
+SYM_RED180 = "rot180"          # punktsymmetrisch (2 Spieler)
 
 
 SYM_QUAD = "quad"              # vierfach gespiegelt (4 Spieler)
 
 
-SYMMETRIES = [SYM_NONE, SYM_MIRROR_X, SYM_MIRROR_Y, SYM_ROT180, SYM_QUAD]
+SYMMETRIES = [SYM_NONE, SYM_MIRROR_X, SYM_MIRROR_Y, SYM_RED180, SYM_QUAD]
 
 
 # Vorlagen: Voreinstellungen fuer Mischung und Zerkluefung.
@@ -117,17 +117,17 @@ class MapGenParams:
     volcanoes: int = 0               # Vulkane (jeder mit lavaPossible-Zone)
     # Gelernter Generator: Vulkane je Groesse (klein, mittel, gross).
     # Learned generator: volcanoes per size (small, medium, large).
-    vulkane: tuple = (0, 0, 0)
+    volcano_list: tuple = (0, 0, 0)
     # Gelernter Generator: Krater, Risse, Truemmer 0..1. Learned: decorations.
-    krater: float = 0.0
-    risse: float = 0.0
-    truemmer: float = 0.0
+    crater: float = 0.0
+    cracks: float = 0.0
+    rubble: float = 0.0
     # Gelernter Generator: Verlauf ueber die Karte. Richtung (VERLAEUFE, leer =
     # aus), Boden an Anfang und Ende ("" = Mischung) und Gelaende 0 flach ..
     # 1 bergig (0.5 = wie sonst). Learned: a gradient across the map.
-    verlauf: str = ""
-    verlauf_boden: tuple = ("", "")
-    verlauf_gelaende: tuple = (0.5, 0.5)
+    history_: str = ""
+    history_ground: tuple = ("", "")
+    history_terrain: tuple = (0.5, 0.5)
     lava_zone_tiles: int = 300       # Groesse der lavaPossible-Zone je Vulkan
     smooth: int = 2                  # Glaettungsdurchgaenge gegen Kleinstflecken
     # Wie weit Bewuchs von Fels, Sand und Schnee wegbleibt. Gemessen ueber
@@ -138,7 +138,7 @@ class MapGenParams:
     # eight seeds, 1 is the best value: no seed drops below the cliff threshold
     # (smallest share 1.71 % against 0.85 % at 2), and the vegetation share
     # stays closer to the slider at 13.8 % than at 2 (12.9 %).
-    bewuchs_abstand: int = 1
+    vegetation_distance: int = 1
     # Mindestgroesse einer zusammenhaengenden Biomflaeche, als Anteil der
     # Karte. Kleinere Flecken gehen im umgebenden Biom auf, statt als
     # Sprenkel stehen zu bleiben.
@@ -150,14 +150,14 @@ class MapGenParams:
     # das Netz sie zieht, 0.3 etwa wie die Originalkarten, 1 = wenige grosse.
     # Learned generator: merge biomes into larger areas. 0 = as drawn by the
     # network, 0.3 about like the original maps, 1 = few large ones.
-    grossform: float = 0.0
-    gelaende_ruhe: float = 0.0
-    biom_ruhe: float = 0.0
+    large_shape: float = 0.0
+    terrain_rest: float = 0.0
+    biome_rest: float = 0.0
     # Gelernter Generator: Lavakerne im Fels. 0 = keine, 0.5 = wie die
     # Originalkarten, 1 = haeufiger und groesser.
     # Learned generator: lava cores in rock. 0 = none, 0.5 = like the originals,
     # 1 = more often and larger.
-    lavafels: float = 0.5
+    lava_rock: float = 0.5
     # Streugut (Steine, Risse, Krater): 0.5 entspricht ungefaehr der Dichte
     # der Originalkarten (rund 3 % der Flaeche).
     # Scatter (stones, cracks, craters): 0.5 is about the density of the
@@ -187,40 +187,40 @@ class MapGenParams:
     # Landscape mode: highland as ONE relief (massif + mesas) instead of
     # scattered blobs, cliffs via klippe_aus_linie (block path with groups),
     # dry riverbeds. Off unless a template requests it.
-    landschaft: bool = False
+    landscape: bool = False
     # Ausgetrocknete Flussbetten im Landschaftsmodus. -1 = nach Kartengroesse
     # (eine je 128er-Kantenlaenge), 0 = keine.
     # Dry riverbeds in landscape mode. -1 = by map size, 0 = none.
-    fluesse: int = -1
+    rivers: int = -1
     # Berge und Bauland (OP2MappingLib): Flaechenanteil der Bergketten (0 =
     # keine), wie eng die Stufen stehen (1 = so eng wie die Waende erlauben),
     # und wie viele Schluchten, Taeler und Hochebenen.
     # Mountains and building ground: area share of the chains (0 = none), how
     # tight the terraces are (1 = as tight as the walls allow), and the number
     # of gorges, valleys and plateaus.
-    berge: float = 0.0
-    berg_dichte: float = 0.8
-    schluchten: int = 1
-    taeler: int = 1
-    hochebenen: int = 0
+    mountains: float = 0.0
+    mountain_density: float = 0.8
+    canyons: int = 1
+    valleys: int = 1
+    plateaus: int = 0
     # Nur gelernter Generator: Felsen und Krater in Berge und Schluchten setzen,
     # wo die Waende allein noch Bauplatz lassen.
     # Learned generator only: put rocks and craters into mountains and gorges
     # where the walls alone leave building ground.
-    berg_felsen: bool = True
+    mountain_rocks: bool = True
 
     @classmethod
     def from_template(cls, name: str, **kwargs) -> "MapGenParams":
         tpl = TEMPLATES.get(name, TEMPLATES["plains"])
         params = cls(mix=dict(tpl["mix"]), roughness=tpl["roughness"],
-                     landschaft=bool(tpl.get("landschaft", False)),
+                     landscape=bool(tpl.get("landschaft", False)),
                      volcanoes=int(tpl.get("volcanoes", 0)))
         for key, value in kwargs.items():
             setattr(params, key, value)
         return params
 
 
-VERLAEUFE = ("n-s", "s-n", "w-o", "o-w", "nw-so", "so-nw", "no-sw", "sw-no",
+HISTORIES = ("n-s", "s-n", "w-o", "o-w", "nw-so", "so-nw", "no-sw", "sw-no",
              "mitte-rand", "rand-mitte")
 
 
@@ -249,10 +249,10 @@ class GeneratedMap:
     feature_spots: list = field(default_factory=list)
     # Anteil der Karte, der im Landschaftsmodus Flussbett ist.
     # Share of the map that is riverbed in landscape mode.
-    fluss_share: float = 0.0
+    river_share: float = 0.0
     # Bericht ueber Berge und Zonen (Statistik der Bibliothek), leer ohne Berge.
     # Report on mountains and zones, empty without mountains.
-    zonen: dict = field(default_factory=dict)
+    zones: dict = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -269,27 +269,27 @@ class GeneratedMap:
 # The rest is rolled around them as before.
 # ---------------------------------------------------------------------------
 
-FEAT_TAL = "tal"
+FEAT_VALLEY = "tal"
 
 
-FEAT_BERG = "berg"
+FEAT_MOUNTAIN = "berg"
 
 
 FEAT_PLATEAU = "plateau"
 
 
-FEAT_FREI = "frei"
+FEAT_FREE = "frei"
 
 
-FEAT_ENGE = "enge"
+FEAT_NARROW = "enge"
 
 
-FEATURE_KINDS = (FEAT_TAL, FEAT_BERG, FEAT_PLATEAU, FEAT_FREI, FEAT_ENGE)
+FEATURE_KINDS = (FEAT_VALLEY, FEAT_MOUNTAIN, FEAT_PLATEAU, FEAT_FREE, FEAT_NARROW)
 
 
 # 3x3-Raster fuer die grobe Lage. Leerer Schluessel = egal, dann wuerfelt der Seed.
 # 3x3 grid for the rough position. Empty key = don't care, the seed decides.
-SEKTOREN: dict[str, tuple[float, float]] = {
+SECTORS: dict[str, tuple[float, float]] = {
     "nw": (0.22, 0.22), "n": (0.50, 0.20), "no": (0.78, 0.22),
     "w":  (0.20, 0.50), "c": (0.50, 0.50), "o":  (0.80, 0.50),
     "sw": (0.22, 0.78), "s": (0.50, 0.80), "so": (0.78, 0.78),
@@ -298,7 +298,7 @@ SEKTOREN: dict[str, tuple[float, float]] = {
 
 # Gegenueberliegender Sektor -- Vorgabe fuer das Ziel eines Tals.
 # Opposite sector -- default target for a valley.
-GEGENUEBER = {"nw": "so", "n": "s", "no": "sw", "w": "o", "c": "so",
+OPPOSITE = {"nw": "so", "n": "s", "no": "sw", "w": "o", "c": "so",
               "o": "w", "sw": "no", "s": "n", "so": "nw"}
 
 

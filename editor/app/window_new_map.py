@@ -9,7 +9,7 @@ from .common import *
 from PySide6.QtWidgets import QGraphicsEllipseItem
 
 
-class _NeueKarteMixin:
+class _NewMapMixin:
     """Erzeugte Karten uebernehmen: neue Karte, Lavafelder, Startpunkte, Vulkane."""
 
     def new_generated_map(self):
@@ -25,13 +25,13 @@ class _NeueKarteMixin:
         if self.map is None:
             return
         if getattr(self, "newmap_panel", None) is not None:
-            self._modus_setzen("map")
+            self._mode_set("map")
             return
         from .panels.newmap_panel import NewMapPanel
         panel = NewMapPanel(self)
         self.newmap_panel = panel
         self._sidebar_tabs.addTab(panel, tr("window.tab_newmap"), "karte")
-        self._modus_setzen("map")          # zeigt das Karten-Panel links
+        self._mode_set("map")          # zeigt das Karten-Panel links
         panel.start()
 
     def close_newmap_panel(self, keep: bool):
@@ -51,7 +51,7 @@ class _NeueKarteMixin:
         # Without a parent the panel lingered as an orphan widget and PySide
         # crashed on exit (after a learned map).
         panel.deleteLater()
-        if self._modus == "map":
+        if self._mode == "map":
             self._sidebar_tabs.setCurrentWidget(self.terrain_panel)
         self._refresh_overview()
 
@@ -64,7 +64,7 @@ class _NeueKarteMixin:
     # main view while the finished map is computed in the background. The map
     # itself, spawns, lava fields and the undo history stay untouched.
 
-    def grobe_karte_zeigen(self, bild, breite: int, hoehe: int):
+    def coarse_map_show(self, img_, width_: int, height_: int):
         """Grobe Karte zeigen (ersetzt eine aeltere). `bild`: RGB (hoehe/2,
         breite/2, 3) aus maplib.skizzenbild; `breite`, `hoehe` in Kacheln.
         Hat die neue Karte eine andere Groesse als die gezeigte, wird die
@@ -74,12 +74,12 @@ class _NeueKarteMixin:
         when the size differs from what is shown."""
         import numpy as np
         from PySide6.QtWidgets import QGraphicsPixmapItem
-        bild = np.ascontiguousarray(bild, dtype=np.uint8)
-        h, w = bild.shape[:2]
-        pix = QPixmap.fromImage(QImage(bild.data, w, h, w * 3, QImage.Format_RGB888).copy())
-        rect = QRectF(0, 0, breite * SCENE_TILE, hoehe * SCENE_TILE)
-        alt = self.scene.sceneRect()
-        self.grobe_karte_weg(ansicht=False)
+        img_ = np.ascontiguousarray(img_, dtype=np.uint8)
+        h, w = img_.shape[:2]
+        pix = QPixmap.fromImage(QImage(img_.data, w, h, w * 3, QImage.Format_RGB888).copy())
+        rect = QRectF(0, 0, width_ * SCENE_TILE, height_ * SCENE_TILE)
+        old_value = self.scene.sceneRect()
+        self.coarse_map_path(view=False)
         item = QGraphicsPixmapItem(pix)
         # Eine Skizzenzelle = 2 x 2 Kacheln; ohne Glaettung, damit Waende scharf bleiben.
         # One sketch cell = 2 x 2 tiles; no smoothing so walls stay crisp.
@@ -89,35 +89,35 @@ class _NeueKarteMixin:
         self.scene.addItem(item)
         # Was zur alten Karte gehoert, ausblenden (Karte, Startpunkte, Vulkane, Lava).
         # Hide what belongs to the old map.
-        versteckt = []
-        alte = [getattr(self, "_map_item", None)]
+        hidden = []
+        previous = [getattr(self, "_map_item", None)]
         for name in ("_spawn_items", "_volcano_items", "_lava_field_items"):
-            alte += list(getattr(self, name, None) or [])
-        for alt_item in alte:
+            previous += list(getattr(self, name, None) or [])
+        for old_item in previous:
             try:
-                if alt_item is not None and alt_item.isVisible():
-                    alt_item.setVisible(False)
-                    versteckt.append(alt_item)
+                if old_item is not None and old_item.isVisible():
+                    old_item.setVisible(False)
+                    hidden.append(old_item)
             except RuntimeError:
                 pass
-        self._grobe_karte = {"item": item, "versteckt": versteckt, "rect": alt,
-                             "groesse": (breite, hoehe)}
-        if rect != alt:
+        self._coarse_map = {"item": item, "versteckt": hidden, "rect": old_value,
+                             "groesse": (width_, height_)}
+        if rect != old_value:
             self.scene.setSceneRect(rect)
             self.view.zoom_fit()
 
-    def grobe_karte_aktiv(self) -> bool:
+    def coarse_map_active(self) -> bool:
         """Wird gerade eine grobe Karte statt der Karte gezeigt?"""
-        return getattr(self, "_grobe_karte", None) is not None
+        return getattr(self, "_coarse_map", None) is not None
 
-    def grobe_karte_weg(self, ansicht: bool = True):
+    def coarse_map_path(self, view: bool = True):
         """Grobe Karte entfernen und die verdeckte Karte wieder zeigen
         (Abbruch, neue Rechnung). `ansicht`: Szenengroesse und Ausschnitt
         der Karte wiederherstellen, falls die grobe Karte sie geaendert hatte.
 
         Remove the rough map and show the hidden map again."""
-        gk = getattr(self, "_grobe_karte", None)
-        self._grobe_karte = None
+        gk = getattr(self, "_coarse_map", None)
+        self._coarse_map = None
         if gk is None:
             return
         for item in [gk["item"]] + gk["versteckt"]:
@@ -129,7 +129,7 @@ class _NeueKarteMixin:
                     item.setVisible(True)
             except RuntimeError:
                 pass               # schon mit der Szene geloescht / already gone
-        if ansicht and self.scene.sceneRect() != gk["rect"]:
+        if view and self.scene.sceneRect() != gk["rect"]:
             self.scene.setSceneRect(gk["rect"])
             self.view.zoom_fit()
 
@@ -141,12 +141,12 @@ class _NeueKarteMixin:
         Take the generated terrain as the current map. If a rough map of the
         same size was shown, the view keeps its zoom and position."""
         import mapgen
-        gk = getattr(self, "_grobe_karte", None)
-        ansicht = None
+        gk = getattr(self, "_coarse_map", None)
+        view = None
         if gk is not None and gk["groesse"] == (params.width, params.height):
-            ansicht = (self.view.transform(),
+            view = (self.view.transform(),
                        self.view.mapToScene(self.view.viewport().rect().center()))
-        self.grobe_karte_weg(ansicht=False)
+        self.coarse_map_path(view=False)
         mapgen.apply_to_map(self.map, generated)
         self.map_name = self._custom_map_name()
         self.mapgen_params = {
@@ -157,10 +157,10 @@ class _NeueKarteMixin:
         self.spawn_points = [list(p) for p in generated.spawns]
         self.volcano_points = [list(p) for p in generated.volcanoes]
         self._collect_lava_fields(generated)
-        self._rebuild_scene_from_map(einpassen=ansicht is None)
-        if ansicht is not None:
-            self.view.setTransform(ansicht[0])
-            self.view.centerOn(ansicht[1])
+        self._rebuild_scene_from_map(fit=view is None)
+        if view is not None:
+            self.view.setTransform(view[0])
+            self.view.centerOn(view[1])
         self.map_edited = True
         self._refresh_overview()
         self.statusBar().showMessage(tr(
@@ -183,11 +183,11 @@ class _NeueKarteMixin:
             tiles.update((int(x), int(y)) for x, y in zone)
         self.lava_fields = [list(t) for t in sorted(tiles)]
 
-    def _rebuild_scene_from_map(self, einpassen: bool = True):
+    def _rebuild_scene_from_map(self, fit: bool = True):
         """Szene nach einem Kartenwechsel neu aufbauen (Objekte bleiben).
         `einpassen`: danach die ganze Karte zeigen. Rebuild the scene."""
         # scene.clear() loescht auch eine grobe Karte. Also drops a rough map.
-        self._grobe_karte = None
+        self._coarse_map = None
         self.scene.clear()
         self._tile_pixmaps = {}
         self._tilesets_cache = None
@@ -195,7 +195,7 @@ class _NeueKarteMixin:
         self._terrain_preview_item = None
         self._tile_index_grid = None
         self._cell_cache = None
-        self._karte_anzeigen()
+        self._map_show()
         self._placement_preview_items = []
         self._planned_items = []
         self._lava_paint_items = []
@@ -208,7 +208,7 @@ class _NeueKarteMixin:
             self.terrain_panel.load()
         if self._terrain_active:
             self._refresh_terrain_overlay()
-        if einpassen:
+        if fit:
             self.view.zoom_fit()
 
     def _draw_spawn_points(self):

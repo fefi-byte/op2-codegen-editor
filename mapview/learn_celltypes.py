@@ -22,8 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from op2map import Op2Map  # noqa: E402
 
-from spielpfad import spielordner  # noqa: E402
-DEFAULT_GAME_DIR = spielordner()
+from game_path import game_folder  # noqa: E402
+DEFAULT_GAME_DIR = game_folder()
 OUT_PATH = Path(__file__).with_name("celltypes.json")
 
 

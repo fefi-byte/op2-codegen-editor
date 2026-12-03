@@ -23,7 +23,7 @@ op2-ki commands: build the command text for op2ki::befehl from an "op2-ki comman
 """
 from __future__ import annotations
 
-ZWECKE = ["", "erz", "platz", "front", "zuflucht"]   # "" = KI entscheidet
+PURPOSES = ["", "erz", "platz", "front", "zuflucht"]   # "" = KI entscheidet
 
 
 def _name(m: str) -> str:
@@ -32,66 +32,66 @@ def _name(m: str) -> str:
     return m[3:] if m.startswith("map") else m
 
 
-def _einheiten(liste) -> str:
-    teile = []
-    for e in liste or []:
-        typ = _name(e.get("typ", ""))
-        if not typ:
+def _units(item_list) -> str:
+    parts = []
+    for e in item_list or []:
+        type_name = _name(e.get("typ", ""))
+        if not type_name:
             continue
         w = _name(e.get("waffe", "") or "")
         n = int(e.get("n", 1) or 1)
-        teile.append(f"{typ}/{w}:{n}" if w and w != "None" else f"{typ}:{n}")
-    return ",".join(teile)
+        parts.append(f"{type_name}/{w}:{n}" if w and w != "None" else f"{type_name}:{n}")
+    return ",".join(parts)
 
 
-def befehl_text(d: dict) -> str:
+def command_text(d: dict) -> str:
     """Befehlstext (Zeilen "name=wert") aus den Aktionsdaten."""
     d = d or {}
-    art = d.get("art", "phase")
+    kind_name = d.get("art", "phase")
     z: list[str] = []
-    if art == "phase":
+    if kind_name == "phase":
         z.append(f"phase={int(d.get('id', 1) or 1)}")
-        bauen = []
+        do_build = []
         for b in d.get("bauen") or []:
-            typ = _name(b.get("typ", ""))
-            if not typ:
+            type_name = _name(b.get("typ", ""))
+            if not type_name:
                 continue
-            s = f"{typ}:{int(b.get('n', 1) or 1)}"
+            s = f"{type_name}:{int(b.get('n', 1) or 1)}"
             if int(b.get("x", -1)) >= 0 and int(b.get("y", -1)) >= 0:
                 s += f"@{int(b['x'])},{int(b['y'])},{int(b.get('r', 6) or 6)}"
-            bauen.append(s)
-        if bauen:
-            z.append("bauen=" + ",".join(bauen))
-        forschen = [str(int(t)) for t in (d.get("forschen") or []) if int(t) > 0]
-        if forschen:
-            z.append("forschen=" + ",".join(forschen))
-        fz = _einheiten(d.get("fahrzeuge"))
+            do_build.append(s)
+        if do_build:
+            z.append("bauen=" + ",".join(do_build))
+        research = [str(int(t)) for t in (d.get("forschen") or []) if int(t) > 0]
+        if research:
+            z.append("forschen=" + ",".join(research))
+        fz = _units(d.get("fahrzeuge"))
         if fz:
             z.append("fahrzeuge=" + fz)
         z.append(f"grundversorgung={1 if d.get('grund', True) else 0}")
         z.append(f"reihenfolge={1 if d.get('reihe', False) else 0}")
-    elif art == "drehbuchAus":
+    elif kind_name == "drehbuchAus":
         z.append("drehbuch=0")
-    elif art == "basis":
+    elif kind_name == "basis":
         if isinstance(d.get("bake"), dict) and "x" in d["bake"] and "y" in d["bake"]:   # Karten-Pick, noch nicht uebernommen
             d = dict(d, bake_x=d["bake"].get("x", -1), bake_y=d["bake"].get("y", -1))
         s = f"basis={max(0, int(d.get('x', 0) or 0))},{max(0, int(d.get('y', 0) or 0))}"
-        zweck = (d.get("zweck", "") or "").strip()
-        if zweck in ZWECKE and zweck:
-            s += f",{zweck}"
+        purpose = (d.get("zweck", "") or "").strip()
+        if purpose in PURPOSES and purpose:
+            s += f",{purpose}"
         bx, by = int(d.get("bake_x", -1) if d.get("bake_x") is not None else -1), \
             int(d.get("bake_y", -1) if d.get("bake_y") is not None else -1)
         if bx >= 0 and by >= 0:
             s += f",{bx},{by}"
         z.append(s)
-    elif art == "angriff":
+    elif kind_name == "angriff":
         z.append("angriff=1")
-        ziel = d.get("ziel", "basis")
-        if ziel == "spieler":
+        target_ = d.get("ziel", "basis")
+        if target_ == "spieler":
             z.append(f"ziel=basis:{int(d.get('zielspieler', 0) or 0)}")
-        elif ziel == "punkt":
+        elif target_ == "punkt":
             z.append(f"ziel=punkt:{int(d.get('x', 0) or 0)},{int(d.get('y', 0) or 0)}")
-        elif ziel == "schwaechste":
+        elif target_ == "schwaechste":
             z.append("ziel=schwaechste")
         else:
             z.append("ziel=basis")
@@ -101,24 +101,24 @@ def befehl_text(d: dict) -> str:
         emp = d.get("emp", "")
         if emp in ("an", "aus"):
             z.append(f"emp={1 if emp == 'an' else 0}")
-        truppe = d.get("truppe", "auto")
-        if truppe == "beste":
+        troop = d.get("truppe", "auto")
+        if troop == "beste":
             z.append(f"einheiten=beste:{int(d.get('anzahl', 6) or 6)}")
-        elif truppe == "vorhanden":
+        elif troop == "vorhanden":
             z.append("einheiten=vorhanden")
-        elif truppe == "liste" and _einheiten(d.get("einheiten")):
-            z.append("einheiten=" + _einheiten(d.get("einheiten")))
+        elif troop == "liste" and _units(d.get("einheiten")):
+            z.append("einheiten=" + _units(d.get("einheiten")))
         if int(d.get("rueckzug", 0) or 0) > 0:
             z.append(f"rueckzug={int(d['rueckzug'])}")
         if int(d.get("frist", 0) or 0) > 0:
             z.append(f"frist={int(d['frist'])}")
-    elif art == "verteidigung":
+    elif kind_name == "verteidigung":
         z.append("verteidigung=1")
-        truppe = d.get("truppe", "auto")
-        if truppe == "beste":
+        troop = d.get("truppe", "auto")
+        if troop == "beste":
             z.append(f"wache={int(d.get('anzahl', 6) or 6)}")
-        elif truppe == "liste" and _einheiten(d.get("einheiten")):
-            z.append("einheiten=" + _einheiten(d.get("einheiten")))
+        elif troop == "liste" and _units(d.get("einheiten")):
+            z.append("einheiten=" + _units(d.get("einheiten")))
         b = d.get("bereich") or {}
         if int(b.get("width", 0) or 0) > 0 and int(b.get("height", 0) or 0) > 0:
             x, y = int(b.get("x", 0)), int(b.get("y", 0))
@@ -128,60 +128,60 @@ def befehl_text(d: dict) -> str:
         if d.get("patrouille", "") in ("an", "aus"):
             z.append(f"patrouille={1 if d['patrouille'] == 'an' else 0}")
     else:
-        for zeile in (d.get("text", "") or "").replace(";", "\n").splitlines():
-            zeile = zeile.strip()
-            if zeile and "=" in zeile and not zeile.startswith("#"):
-                z.append(zeile)
+        for line in (d.get("text", "") or "").replace(";", "\n").splitlines():
+            line = line.strip()
+            if line and "=" in line and not line.startswith("#"):
+                z.append(line)
     return "\n".join(z) + "\n"
 
 
-def aussenposten_alt(text: str) -> dict | None:
+def outpost_old(text: str) -> dict | None:
     """Alte Aktion: freier Befehl, der genau aus einer Zeile "aussenposten=x,y,groesse[,bakeX,bakeY]" besteht ->
     Daten fuer die Seite "Neue Basis" (Groesse faellt weg, Zweck Erz wie in der op2-ki). Sonst None.
 
     Old action: free command that is exactly one "aussenposten=" line -> data for the "new base" page."""
-    zeilen = [z.strip() for z in (text or "").replace(";", "\n").splitlines()]
-    zeilen = [z for z in zeilen if z and not z.startswith("#")]
-    if len(zeilen) != 1:
+    line_list = [z.strip() for z in (text or "").replace(";", "\n").splitlines()]
+    line_list = [z for z in line_list if z and not z.startswith("#")]
+    if len(line_list) != 1:
         return None
-    name, _, wert = zeilen[0].partition("=")
+    name, _, value_ = line_list[0].partition("=")
     if name.strip() != "aussenposten":
         return None
     try:
-        teile = [int(t) for t in wert.split(",")]
+        parts = [int(t) for t in value_.split(",")]
     except ValueError:
         return None
-    if len(teile) not in (3, 5) or min(teile) < 0:
+    if len(parts) not in (3, 5) or min(parts) < 0:
         return None
-    d = {"art": "basis", "x": teile[0], "y": teile[1], "zweck": "erz", "bake_x": -1, "bake_y": -1}
-    if len(teile) == 5:
-        d["bake_x"], d["bake_y"] = teile[3], teile[4]
+    d = {"art": "basis", "x": parts[0], "y": parts[1], "zweck": "erz", "bake_x": -1, "bake_y": -1}
+    if len(parts) == 5:
+        d["bake_x"], d["bake_y"] = parts[3], parts[4]
     return d
 
 
-def hat_aussenposten(text: str) -> bool:
+def has_outpost(text: str) -> bool:
     """Steht im freien Befehl eine alte aussenposten=-Zeile? / Does the free command use the old aussenposten=?"""
     return any(z.strip().partition("=")[0].strip() == "aussenposten"
                for z in (text or "").replace(";", "\n").splitlines())
 
 
-def kurz(d: dict) -> str:
+def short(d: dict) -> str:
     """Kurzbeschreibung fuer die Aktionskarte."""
     d = d or {}
     p = int(d.get("spieler", 1) or 0)
-    art = d.get("art", "phase")
-    if art == "phase":
+    kind_name = d.get("art", "phase")
+    if kind_name == "phase":
         n = len(d.get("bauen") or []); f = len(d.get("forschen") or []); v = len(d.get("fahrzeuge") or [])
         return f"P{p}: Phase {int(d.get('id', 1) or 1)} -- {n} Bauten, {f} Forschungen, {v} Fahrzeuge"
-    if art == "drehbuchAus":
+    if kind_name == "drehbuchAus":
         return f"P{p}: Drehbuch aus"
-    if art == "angriff":
+    if kind_name == "angriff":
         return f"P{p}: Angriff ({d.get('ziel', 'basis')}, {d.get('angriffsart', 'basis')}{', zwei Wege' if d.get('parallel') else ''})"
-    if art == "verteidigung":
+    if kind_name == "verteidigung":
         return f"P{p}: Verteidigung"
-    if art == "basis":
-        zweck = d.get("zweck", "") or "KI"
-        bake = f", Bake {int(d['bake_x'])},{int(d['bake_y'])}" if int(d.get("bake_x", -1) if d.get("bake_x") is not None else -1) >= 0 else ""
-        return f"P{p}: Neue Basis {int(d.get('x', 0) or 0)},{int(d.get('y', 0) or 0)} ({zweck}{bake})"
+    if kind_name == "basis":
+        purpose = d.get("zweck", "") or "KI"
+        beacon = f", Bake {int(d['bake_x'])},{int(d['bake_y'])}" if int(d.get("bake_x", -1) if d.get("bake_x") is not None else -1) >= 0 else ""
+        return f"P{p}: Neue Basis {int(d.get('x', 0) or 0)},{int(d.get('y', 0) or 0)} ({purpose}{beacon})"
     t = (d.get("text", "") or "").replace("\n", "; ")
     return f"P{p}: {t[:44]}{'…' if len(t) > 44 else ''}"

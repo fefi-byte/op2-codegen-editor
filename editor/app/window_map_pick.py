@@ -82,7 +82,7 @@ class _MapPickMixin:
 
     def _rect_drag_start(self, tx, ty):
         if self._terrain_active:
-            self._terrain_strich_beginnen()
+            self._terrain_stroke_begin()
             self._terrain_stamp(tx, ty)
             return
         if self._action_pick and self._action_pick.get("kind") == "lava_paint":
@@ -175,7 +175,7 @@ class _MapPickMixin:
         # cleanup below, which switches `rect_select_enabled` off: painting
         # would die after the first stroke until the tab is reopened.
         if self._terrain_active:
-            self._terrain_strich_abschliessen()
+            self._terrain_stroke_finish()
             return
         if self._action_pick and self._action_pick.get("kind") == "lava_paint":
             self._lava_stamp(tx, ty, add=True)
@@ -261,9 +261,9 @@ class _MapPickMixin:
         # gruppen als rect_* -- frueher bekamen Mining-Gruppen hier rect_*
         # angehaengt, der echte Bereich blieb unveraendert.
         # Fight AND mining groups use idle_*, building groups rect_*.
-        alt = self._gruppen_rechteck(group)
-        self._bereich_setzen(group, x, y, w, h)
-        self._bereich_merken(group, alt)
+        old_value = self._groups_rect(group)
+        self._area_set(group, x, y, w, h)
+        self._area_remember(group, old_value)
         name = group.name
         self._end_rect_pick()
         self.statusBar().showMessage(tr("window.status_setrect_done", name=name, x=x, y=y, w=w, h=h))
@@ -293,10 +293,10 @@ class _MapPickMixin:
         # {"target": "mission"}, the map's own lava field.
         self._action_pick = request
         if request.get("target") == "mission":
-            quelle = getattr(self, "lava_fields", [])
+            source_name = getattr(self, "lava_fields", [])
         else:
-            quelle = request["action"].lava_zone or []
-        self._lava_paint_set = {(xy[0], xy[1]) for xy in quelle}
+            source_name = request["action"].lava_zone or []
+        self._lava_paint_set = {(xy[0], xy[1]) for xy in source_name}
         self._lava_paint_items = []
         if not hasattr(self, "_lava_brush_size"):
             self._lava_brush_size = 3
@@ -310,9 +310,9 @@ class _MapPickMixin:
 
     def _end_lava_paint(self):
         request = self._action_pick
-        mission_ziel = request.get("target") == "mission"
+        mission_target = request.get("target") == "mission"
         tiles = [list(xy) for xy in sorted(self._lava_paint_set)]
-        if mission_ziel:
+        if mission_target:
             self.lava_fields = tiles
         else:
             request["action"].lava_zone = tiles
@@ -323,7 +323,7 @@ class _MapPickMixin:
         self._clear_lava_brush_cursor()
         self._clear_lava_paint_items()
         self._action_pick = None
-        if mission_ziel:
+        if mission_target:
             self._draw_lava_fields()
             self.statusBar().showMessage(tr("window.status_lava_fields", n=len(tiles)))
         else:
@@ -482,7 +482,7 @@ class _MapPickMixin:
         # Andere Herkunft (Trigger-Ausloeser, Positions-Liste, Wenn-Bedingung):
         # die eigene Auffrisch-Funktion statt des Sieg/Niederlage-Panels.
         # Other origins bring their own refresh callback.
-        danach = self._action_pick.get("danach") if self._action_pick else None
+        after = self._action_pick.get("danach") if self._action_pick else None
         action_index = self._action_pick.get("action_index", -1) if self._action_pick else -1
         self.view.rect_select_enabled = False
         self.view.setCursor(Qt.ArrowCursor)
@@ -495,8 +495,8 @@ class _MapPickMixin:
             self.scene.removeItem(self._rect_pick_item)
             self._rect_pick_item = None
         if reopen:
-            if was_cond and callable(danach):
-                danach()
+            if was_cond and callable(after):
+                after()
             elif was_cond:
                 self.conditions_panel.reload_current()
             else:

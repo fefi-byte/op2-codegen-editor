@@ -6,10 +6,10 @@ The learned map generator in its own thread, computed by OP2MappingLib.
 from __future__ import annotations
 
 from .common import *
-from . import maplib, rechenzeit
+from . import maplib, compute_time
 
 
-class NetzWorker(QThread):
+class NetWorker(QThread):
     """Rechnet erst die Skizze (grobe Karte, editor#19), dann malt sie die Karte
     aus genau dieser Skizze (editor#25, keine zweite Skizze); abbrechbar. Eine
     mitgegebene Skizze (gleiche Parameter und Stufe, z. B. nach Abbruch) wird
@@ -19,52 +19,52 @@ class NetzWorker(QThread):
     Computes the sketch first, then paints the map from that very sketch
     (no second sketch); can be cancelled. A sketch passed in is reused.
     Timings go to the timing log (`protokoll`)."""
-    skizze_fertig = Signal(object)
-    fortschritt = Signal(int)
+    sketch_done = Signal(object)
+    progress_ = Signal(int)
     ok = Signal(object)
     err = Signal(str)
 
-    def __init__(self, params, stufe: str, skizze=None, threads: int = 0):
+    def __init__(self, params, level_: str, sketch_=None, threads: int = 0):
         super().__init__()
         self.params = params
-        self.stufe = stufe
-        self.skizze = skizze
+        self.level_ = level_
+        self.sketch_ = sketch_
         self.threads = threads
-        self.abgebrochen = False
+        self.was_canceled = False
         self._stop = False
-        self.protokoll: rechenzeit.Protokoll | None = None
+        self.log: compute_time.Log | None = None
 
-    def abbrechen(self):
+    def request_cancel(self):
         self._stop = True
 
     def run(self):
         try:
             halt = lambda: self._stop
             p = self.params
-            prot = rechenzeit.Protokoll(f"Neue Karte {p.width}x{p.height}, gelernt {self.stufe}, "
+            prot = compute_time.Log(f"Neue Karte {p.width}x{p.height}, gelernt {self.level_}, "
                                         f"Seed {p.seed}")
-            self.protokoll = prot
-            prot.notiz(f"Bibliothek {maplib.bibliothek_info()}")
-            sk = self.skizze
-            if sk is None or sk.stufe != self.stufe:
-                with prot.schritt("Skizze (Vorschau)"):
-                    sk = maplib.skizze(p, self.threads, halt, prot, self.stufe)
+            self.log = prot
+            prot.note(f"Bibliothek {maplib.library_info()}")
+            sk = self.sketch_
+            if sk is None or sk.level_ != self.level_:
+                with prot.step("Skizze (Vorschau)"):
+                    sk = maplib.sketch_(p, self.threads, halt, prot, self.level_)
             else:
-                prot.notiz("Skizze weiterverwendet")
-            self.skizze_fertig.emit(sk)
-            schritt = ("Malen aus der Skizze (Bibliothek)" if sk.gelernt is not None
+                prot.note("Skizze weiterverwendet")
+            self.sketch_done.emit(sk)
+            step = ("Malen aus der Skizze (Bibliothek)" if sk.learned is not None
                        else "Generieren (Bibliothek)")
-            with prot.schritt(schritt):
-                gen = maplib.generieren_gelernt(
-                    p, self.stufe, self.threads,
-                    lambda a: self.fortschritt.emit(int(100 * a)), halt, prot, sk)
+            with prot.step(step):
+                gen = maplib.generate_map_learned(
+                    p, self.level_, self.threads,
+                    lambda a: self.progress_.emit(int(100 * a)), halt, prot, sk)
             self.ok.emit(gen)
-        except maplib.Abgebrochen:
-            self.abgebrochen = True
-            if self.protokoll is not None:
-                self.protokoll.abschluss("abgebrochen nach")
+        except maplib.Canceled:
+            self.was_canceled = True
+            if self.log is not None:
+                self.log.completion("abgebrochen nach")
         except Exception as e:
             self.err.emit(f"{type(e).__name__}: {e}")
-            if self.protokoll is not None:
-                self.protokoll.notiz(f"Fehler: {type(e).__name__}: {e}")
-                self.protokoll.abschluss("Fehler nach")
+            if self.log is not None:
+                self.log.note(f"Fehler: {type(e).__name__}: {e}")
+                self.log.completion("Fehler nach")

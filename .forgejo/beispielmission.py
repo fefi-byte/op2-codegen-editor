@@ -14,9 +14,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-WURZEL = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(WURZEL / "codegen"))
-sys.path.insert(0, str(WURZEL / "editor"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "codegen"))
+sys.path.insert(0, str(ROOT / "editor"))
 
 from build import build_folder  # noqa: E402
 from codegen import generate_levelmain  # noqa: E402
@@ -25,10 +25,10 @@ from app import mission_project  # noqa: E402
 
 
 def main() -> int:
-    ziel = Path(sys.argv[1] if len(sys.argv) > 1 else "beispielmission").resolve()
+    target_ = Path(sys.argv[1] if len(sys.argv) > 1 else "beispielmission").resolve()
     cpp = generate_levelmain(build_demo())
     mission_project.write_mission_folder(
-        ziel,
+        target_,
         mission_name="CI Beispiel",
         map_name="on1_01.map",
         project_data={},
@@ -37,7 +37,7 @@ def main() -> int:
         dll_basename="cCIBeispiel",
         briefing="Beispielmission aus Forgejo Actions.\nExample mission from Forgejo Actions.",
     )
-    dll = build_folder(ziel)
+    dll = build_folder(target_)
     print(f"DLL {dll} {dll.stat().st_size} Bytes")
     return 0
 

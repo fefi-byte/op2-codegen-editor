@@ -69,10 +69,10 @@ class MapView(QGraphicsView):
         self.terrain_paint_enabled = False
         self._rect_dragging = False
         self._erase_dragging = False
-        self._links_unten = False
+        self._links_bottom = False
         # Schwebendes Widget unten links (Ebenenleiste). Floating widget.
-        self.unten_links = None
-        self.oben = None            # Zeitleiste / timeline
+        self.bottom_links = None
+        self.top_ = None            # Zeitleiste / timeline
         # Kachelgitter standardmaessig aus (via set_grid umschaltbar).
         # Tile grid off by default (toggled via set_grid).
         self.show_grid = False
@@ -160,14 +160,14 @@ class MapView(QGraphicsView):
         self.centerOn(center)
         self._emit_zoom()
 
-    def ecken_platzieren(self):
-        o = self.oben
+    def corners_place(self):
+        o = self.top_
         if o is not None:
             vp = self.viewport().geometry()
-            breite = min(vp.width() - 20, 1100)
-            o.setGeometry(vp.left() + 10, vp.top() + 10, max(200, breite), o.height())
+            width_ = min(vp.width() - 20, 1100)
+            o.setGeometry(vp.left() + 10, vp.top() + 10, max(200, width_), o.height())
             o.raise_()
-        w = self.unten_links
+        w = self.bottom_links
         if w is not None:
             w.adjustSize()
             vp = self.viewport().geometry()
@@ -176,7 +176,7 @@ class MapView(QGraphicsView):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self.ecken_platzieren()
+        self.corners_place()
 
     def zoom_fit(self):
         """
@@ -228,7 +228,7 @@ class MapView(QGraphicsView):
                 self._rect_dragging = False
                 self.rectDragCanceled.emit()
         elif event.button() == Qt.LeftButton:
-            self._links_unten = True
+            self._links_bottom = True
             self.tileClicked.emit(*self._tile(event.position()))
         elif event.button() == Qt.RightButton:
             self.tileRemoved.emit(*self._tile(event.position()))
@@ -262,7 +262,7 @@ class MapView(QGraphicsView):
         if self._erase_dragging:
             self.tileRemoved.emit(*self._tile(event.position()))
             return
-        if self._links_unten and not self.terrain_paint_enabled:
+        if self._links_bottom and not self.terrain_paint_enabled:
             self.tileDragged.emit(*self._tile(event.position()))
         self.tileHover.emit(*self._tile(event.position()))
         super().mouseMoveEvent(event)
@@ -276,8 +276,8 @@ class MapView(QGraphicsView):
             self.rectDragFinished.emit(*self._tile(event.position()))
         elif event.button() == Qt.RightButton and self._erase_dragging:
             self._erase_dragging = False
-        elif event.button() == Qt.LeftButton and self._links_unten:
-            self._links_unten = False
+        elif event.button() == Qt.LeftButton and self._links_bottom:
+            self._links_bottom = False
             self.tileReleased.emit(*self._tile(event.position()))
         else:
             super().mouseReleaseEvent(event)

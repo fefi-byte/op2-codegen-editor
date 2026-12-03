@@ -203,8 +203,8 @@ def _action_summary_core(a) -> str:
     if a.kind == "custom":
         return f"{getattr(a, 'custom_name', '') or '?'}(…)"
     if a.kind == "op2ki":
-        from codegen_op2ki import kurz
-        return kurz(getattr(a, "op2ki", None) or {})
+        from codegen_op2ki import short
+        return short(getattr(a, "op2ki", None) or {})
     if a.kind == "setTargCount":
         source = f" via {a.source_group_name} P{a.reinforce_priority}" if a.source_group_name else ""
         entries = list(getattr(a, "targ_counts", None) or [])
@@ -416,8 +416,8 @@ def action_params_summary(a) -> str:
                       if l.strip()), "")
         return f"C++  {first[:48]}{'…' if len(first) > 48 else ''}"
     if a.kind == "op2ki":
-        from codegen_op2ki import kurz
-        return kurz(getattr(a, "op2ki", None) or {})
+        from codegen_op2ki import short
+        return short(getattr(a, "op2ki", None) or {})
     if a.kind == "custom":
         cn = getattr(a, "custom_name", "") or "?"
         args = getattr(a, "custom_args", None) or {}

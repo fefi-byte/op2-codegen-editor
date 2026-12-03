@@ -114,9 +114,9 @@ class _OverviewMixin:
         # trigger/action edit goes through _refresh_overview.
         if hasattr(self, "_planned_items"):
             self._redraw_planned_actions()
-        self._gliederung_auffrischen()
-        self._auswahl_zeichnen()
-        self._zeitleiste_auffrischen()
+        self._outline_refresh()
+        self._selection_draw()
+        self._timeline_refresh()
         expanded = {self.overview.topLevelItem(i).text(0).split(" (")[0]
                     for i in range(self.overview.topLevelItemCount())
                     if self.overview.topLevelItem(i).isExpanded()}

@@ -29,14 +29,14 @@ from codegen_actions import (  # noqa: E402
 )
 
 
-def _unbekannt(indent: str, k: str) -> list[str]:
+def _unknown(indent: str, k: str) -> list[str]:
     return [f"{indent}// TODO(editor) unsupported action kind: {k}"]
 
 
 def _emit_noop(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
     """Aktion noop."""
     return [f"{indent}// (empty action)"]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_message(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -53,7 +53,7 @@ def _emit_message(action: TriggerAction, indent: str, ctx: dict, depth: int, k: 
         f"{indent}    AddGameMessage(_msg, sndMessage2, {target});",
         f"{indent}}}",
     ]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_customCode(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -67,7 +67,7 @@ def _emit_customCode(action: TriggerAction, indent: str, ctx: dict, depth: int, 
         lines.append(f"{indent}    {cl}" if cl.strip() else "")
     lines.append(f"{indent}}}")
     return lines
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_custom(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -111,7 +111,7 @@ def _emit_custom(action: TriggerAction, indent: str, ctx: dict, depth: int, k: s
         lines.append(f"{indent}    {cl}" if cl.strip() else "")
     lines.append(f"{indent}}}")
     return lines
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_showDialog(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -134,7 +134,7 @@ def _emit_showDialog(action: TriggerAction, indent: str, ctx: dict, depth: int, 
         f"MB_OK | MB_ICONINFORMATION);",
         f"{indent}}}",
     ]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_createUnit(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -163,7 +163,7 @@ def _emit_createUnit(action: TriggerAction, indent: str, ctx: dict, depth: int, 
         )
     lines.append(f"{indent}}}")
     return lines
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_createDisaster(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -217,7 +217,7 @@ def _emit_createDisaster(action: TriggerAction, indent: str, ctx: dict, depth: i
             f"{_loc_expr(getattr(action, 'x_expr', 0), getattr(action, 'y_expr', 0))}, 0);"
         ]
     return [f"{indent}// TODO(editor) unsupported disaster type: {dtype}"]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_createTrigger(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -228,7 +228,7 @@ def _emit_createTrigger(action: TriggerAction, indent: str, ctx: dict, depth: in
     if target:
         return [f"{indent}{target}();"]
     return [f"{indent}// TODO(editor) createTrigger target '{action.target}' not found"]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_stopTrigger(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -274,7 +274,7 @@ def _emit_recordBuilding(action: TriggerAction, indent: str, ctx: dict, depth: i
             f'{int(e.get("y", 0))}) -> Gruppe mit %d Einheiten", {var}.TotalUnitCount());')
     lines.append(f"{indent}}}")
     return lines
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_recordTube(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -288,7 +288,7 @@ def _emit_recordTube(action: TriggerAction, indent: str, ctx: dict, depth: int, 
                                    int(e.get("x2", 0)), int(e.get("y2", 0))):
             lines.append(f"{indent}TethysGame::CreateWallOrTube({_xypos(tx, ty)}, 0, mapTube);")
     return lines
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_recordWall(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -304,7 +304,7 @@ def _emit_recordWall(action: TriggerAction, indent: str, ctx: dict, depth: int, 
                                    int(e.get("x2", 0)), int(e.get("y2", 0))):
             lines.append(f"{indent}TethysGame::CreateWallOrTube({_xypos(tx, ty)}, 0, {mapid(wt)});")
     return lines
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_setTargCount(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -342,7 +342,7 @@ def _emit_setTargCount(action: TriggerAction, indent: str, ctx: dict, depth: int
         else:
             lines.append(f"{indent}// TODO(editor) setTargCount: ReinforceGroup '{src_name}' not declared")
     return lines
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_assignToGroup(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -362,7 +362,7 @@ def _emit_assignToGroup(action: TriggerAction, indent: str, ctx: dict, depth: in
     if not armed_var:
         return [f"{indent}// TODO(editor) assignToGroup: armed flag not declared"]
     return [f"{indent}{armed_var} = true;"]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_startMining(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -417,7 +417,7 @@ def _emit_startMining(action: TriggerAction, indent: str, ctx: dict, depth: int,
     if not armed_var:
         return [f"{indent}// TODO(editor) startMining: armed flag not declared"]
     return [f"{indent}{armed_var} = true;"]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_sendAttackWave(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -502,7 +502,7 @@ def _emit_sendAttackWave(action: TriggerAction, indent: str, ctx: dict, depth: i
                 lines.append(f"{indent}    // TODO(editor) sendAttackWave: armed flag not declared")
     lines.append(f"{indent}}}")
     return lines
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_fightGroupCmd(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -593,7 +593,7 @@ def _emit_fightGroupCmd(action: TriggerAction, indent: str, ctx: dict, depth: in
     if cmd == "clearTargCount":
         return [f"{indent}{gvar}.ClearTargCount();"]
     return [f"{indent}// TODO(editor) groupCmd: unknown command '{cmd}'"]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_unitCmd(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -668,7 +668,7 @@ def _emit_unitCmd(action: TriggerAction, indent: str, ctx: dict, depth: int, k: 
             f"{indent}{uvar}.DoRepair({tvar});",
         ]
     return [f"{indent}// TODO(editor) unitCmd: unknown command '{cmd}'"]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_defendArea(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -691,7 +691,7 @@ def _emit_defendArea(action: TriggerAction, indent: str, ctx: dict, depth: int, 
         f"{indent}    _fg.DoGuardRect();",
         f"{indent}}}",
     ]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_repairBuildings(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -706,7 +706,7 @@ def _emit_repairBuildings(action: TriggerAction, indent: str, ctx: dict, depth: 
     if not armed_var:
         return [f"{indent}// TODO(editor) repairBuildings: armed flag not declared"]
     return [f"{indent}{armed_var} = true;"]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_modVar(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -719,7 +719,7 @@ def _emit_modVar(action: TriggerAction, indent: str, ctx: dict, depth: int, k: s
         return [f"{indent}{var}--;"]
     expr = getattr(action, "var_expr", "") or "0"
     return [f"{indent}{var} = {expr};"]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_empMissile(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -733,7 +733,7 @@ def _emit_empMissile(action: TriggerAction, indent: str, ctx: dict, depth: int, 
         f"{indent}TethysGame::SetEMPMissile({_xypos(action.x, action.y)}, "
         f"{int(action.player)}, {_xypos(action.x2, action.y2)});"
     ]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_setMorale(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -754,7 +754,7 @@ def _emit_setMorale(action: TriggerAction, indent: str, ctx: dict, depth: int, k
         f"{indent}TethysGame::{fn}({p});",
         f"{indent}TethysGame::{fn}({p});  // Engine-Bug-Workaround: doppelt aufrufen",
     ]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_setMusic(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -769,7 +769,7 @@ def _emit_setMusic(action: TriggerAction, indent: str, ctx: dict, depth: int, k:
         f"{indent}    TethysGame::SetMusicPlayList({len(songs)}, {rep}, _songs);",
         f"{indent}}}",
     ]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_lavaFlowAni(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -780,7 +780,7 @@ def _emit_lavaFlowAni(action: TriggerAction, indent: str, ctx: dict, depth: int,
     d = d if d in ("S", "SW", "SE") else "S"
     fn = ("FreezeFlow" if getattr(action, "flow_freeze", False) else "AnimateFlow") + d
     return [f"{indent}{fn}({_xy(action.x, action.y)});"]
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_modUnitStats(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -801,7 +801,7 @@ def _emit_modUnitStats(action: TriggerAction, indent: str, ctx: dict, depth: int
                      f"{_expr_or_int(m.get('value', 0))});")
     lines.append(f"{indent}}}")
     return lines
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_addVictory_addDefeat(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
@@ -832,14 +832,14 @@ def _emit_addVictory_addDefeat(action: TriggerAction, indent: str, ctx: dict, de
     lines += [f"{indent}    {line.lstrip()}" for line in inner]
     lines.append(f"{indent}}}")
     return lines
-    return _unbekannt(indent, k)
+    return _unknown(indent, k)
 
 
 def _emit_op2ki(action: TriggerAction, indent: str, ctx: dict, depth: int, k: str) -> list[str]:
     """Aktion op2ki: Befehl an die op2-ki (eigenes Projekt, op2ki.dll)."""
-    from codegen_op2ki import befehl_text
+    from codegen_op2ki import command_text
     d = getattr(action, "op2ki", None) or {}
-    return [f"{indent}op2ki::befehl({int(d.get('spieler', 1) or 0)}, {_cpp_string(befehl_text(d))});"]
+    return [f"{indent}op2ki::befehl({int(d.get('spieler', 1) or 0)}, {_cpp_string(command_text(d))});"]
 
 
 _EMITTER = {

@@ -39,8 +39,8 @@ def _emit_player_setup(idx: int, p: PlayerSpec) -> list[str]:
     # schaltet die eingebauten KI-Routinen des Spiels dazu.
     # op2-ki players run as "human" like in their duel missions: GoAI adds the
     # game's built-in AI routines.
-    mensch = p.is_human or getattr(p, "op2ki", False)
-    lines.append(f"    Player[{idx}].{'GoHuman' if mensch else 'GoAI'}();")
+    human = p.is_human or getattr(p, "op2ki", False)
+    lines.append(f"    Player[{idx}].{'GoHuman' if human else 'GoAI'}();")
 
     if p.tech_level is not None and p.tech_level != 0:
         lines.append(f"    Player[{idx}].SetTechLevel({int(p.tech_level)});")

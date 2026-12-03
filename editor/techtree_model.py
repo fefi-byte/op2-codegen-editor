@@ -241,8 +241,8 @@ def insert_rule(text: str, pos: int) -> tuple[str, int]:
     Insert the rule at `pos`, spaced like the originals."""
     left = text[:pos].rstrip(" ")
     right = text[pos:].lstrip(" ")
-    mitte = ("  " if left else "") + RULE + " "
-    return left + mitte + right, len(left) + len(mitte)
+    center = ("  " if left else "") + RULE + " "
+    return left + center + right, len(left) + len(center)
 
 
 def wrap_text(text: str, fits) -> list[str]:

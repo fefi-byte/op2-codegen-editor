@@ -14,19 +14,19 @@ from .window_project import _ProjectMixin
 from .window_build import _BuildMixin
 from .window_overlays import _OverlaysMixin
 from .window_terrain import _TerrainMixin
-from .window_klippen import _KlippenMixin
-from .window_neukarte import _NeueKarteMixin
-from .verlauf import _VerlaufMixin
+from .window_cliffs import _CliffsMixin
+from .window_new_map import _NewMapMixin
+from .history_ import _HistoryMixin
 from .window_mission import _MissionMixin
 
 
 class EditorWindow(
     _MenuMixin, _SidebarMixin, _OverviewMixin,
     _PlacementMixin, _MapPickMixin, _ProjectMixin,
-    _BuildMixin, _OverlaysMixin, _TerrainMixin, _KlippenMixin,
-    _NeueKarteMixin, _VerlaufMixin, _MissionMixin, QMainWindow,
+    _BuildMixin, _OverlaysMixin, _TerrainMixin, _CliffsMixin,
+    _NewMapMixin, _HistoryMixin, _MissionMixin, QMainWindow,
 ):
-    def _zustand_anlegen(self):
+    def _state_create(self):
         """Jeden Zustand des Fensters VOR allem anderen anlegen.
 
         Frueher fragten die Mixins verstreut `getattr(self, "_x", Standard)`,
@@ -41,19 +41,19 @@ class EditorWindow(
         self._action_pick = None
         self._cell_cache = None
         self._did_initial_fit = False
-        self._klick_neu = False
-        self._klippen_items = []
-        self._klippen_live_items = []
-        self._klippen_live_timer = None
-        self._klippen_punkte = []
+        self._click_new = False
+        self._cliffs_items = []
+        self._cliffs_live_items = []
+        self._cliffs_live_timer = None
+        self._cliffs_points = []
         self._lava_brush_cursor_item = None
         self._lava_field_items = []
         self._layers = None
-        self._layers_marke = None
+        self._layers_mark = None
         self._map_item = None
-        self._grobe_karte = None          # editor#19: Vorschau der Neuen Karte
+        self._coarse_map = None          # editor#19: Vorschau der Neuen Karte
         self._map_search_folder = None
-        self._nach_bau_starten = False
+        self._after_build_start = False
         self._object_dialog_open = False
         self._overlay_enabled = False
         self._overlay_mode = "speed"
@@ -62,34 +62,34 @@ class EditorWindow(
         self._prev_rect_select = False
         self._rect_pick_group = None
         self._redo_stack = None
-        self._strich_offen = False
-        self._strich_rechteck = None
-        self._strich_rueck = []
+        self._stroke_open = False
+        self._stroke_rect = None
+        self._stroke_back = []
         self._terrain_active = False
         self._terrain_overlay_item = None
         self._terrain_preview_item = None
         self._tile_index_grid = None
         self._undo_stack = None
         self._view_menu = None
-        self.verlauf_liste = None
-        self._techtree_seite = None
-        self._mitte = None
+        self.history_list = None
+        self._techtree_side = None
+        self._center = None
         # Neues Layout / new layout (window_mission.py)
         self.outline = None
-        self._titel = None
-        self._bearbeitung = None
-        self._modus = "mission"
-        self._auswahl = None
-        self._auswahl_items = []
-        self._zug = None
-        self._letzter_klick = (None, 0.0)
-        self._objekte_sichtbar = True
-        self._overlay_typ = None
-        self.zeitleiste = None
+        self._title = None
+        self._editing = None
+        self._mode = "mission"
+        self._selection = None
+        self._selection_items = []
+        self._move = None
+        self._last_click = (None, 0.0)
+        self._objects_visible = True
+        self._overlay_type = None
+        self.timeline_bar = None
 
     def __init__(self):
         super().__init__()
-        self._zustand_anlegen()
+        self._state_create()
         self.setWindowTitle(tr("window.app_title"))
         self.setWindowIcon(QIcon(str(ICON_PATH)))
         self.resize(1250, 870)
@@ -155,14 +155,14 @@ class EditorWindow(
         self.view.rectDragFinished.connect(self._rect_drag_finish)
         self.view.rectDragCanceled.connect(self._rect_drag_cancel)
         self.view.zoomChanged.connect(self._on_zoom_changed)
-        self.view.tileDragged.connect(self._karte_ziehen)
-        self.view.tileReleased.connect(self._karte_loslassen)
+        self.view.tileDragged.connect(self._map_drag)
+        self.view.tileReleased.connect(self._map_release)
         # Mitte: Karte, im Modus Tech Tree der Forschungsbaum.
         # Centre: the map, or the tech tree in Tech Tree mode.
         from PySide6.QtWidgets import QStackedWidget
-        self._mitte = QStackedWidget()
-        self._mitte.addWidget(self.view)
-        self.setCentralWidget(self._mitte)
+        self._center = QStackedWidget()
+        self._center.addWidget(self.view)
+        self.setCentralWidget(self._center)
         self._rect_pick_group = None
         self._rect_pick_start = None
         self._rect_pick_item = None
@@ -178,13 +178,13 @@ class EditorWindow(
         self.groups_panel.load()
         self.conditions_panel.load()
         self._build_overview()
-        self._build_verlauf()
+        self._build_history()
         self._refresh_player_range()
         # Rechte Docks sind im neuen Layout aus; ueber "Ansicht" erreichbar.
         # The right docks are off in the new layout; reachable via "View".
-        for d in (self.overview_dock, self.verlauf_dock, self.validation_dock):
+        for d in (self.overview_dock, self.history_dock, self.validation_dock):
             d.hide()
-        self._baue_ebenenleiste()
+        self._build_layer_bar()
 
         # Klick auf den Zaehler blendet die Validierung ein oder aus.
         # Clicking the counter shows or hides the validation dock.
@@ -202,53 +202,53 @@ class EditorWindow(
         self.statusBar().showMessage(tr("window.status_ready"))
         self.load_map(self.map_name)
         self._refresh_overview()
-        self._layout_wiederherstellen()
+        self._layout_restore()
         QTimer.singleShot(0, self._maybe_reopen_last_mission)
 
     # Fenstergroesse und Docks (sichtbar, Breite, Position) ueberdauern den
     # Neustart. Window size and docks survive a restart.
     _LAYOUT_VERSION = 2
 
-    def _einstellungen(self):
+    def _settings(self):
         from PySide6.QtCore import QSettings
-        neu = QSettings("OP2MissionBuilder", "Editor")
+        new_value = QSettings("OP2MissionBuilder", "Editor")
         # Bis v0.9 hiess das Programm OP2MissionEditor: dessen Einstellungen
         # einmal uebernehmen. Until v0.9 the program was called
         # OP2MissionEditor: take its settings over once.
-        if not neu.allKeys():
-            alt = QSettings("OP2MissionEditor", "Editor")
-            for k in alt.allKeys():
-                neu.setValue(k, alt.value(k))
-        return neu
+        if not new_value.allKeys():
+            old_value = QSettings("OP2MissionEditor", "Editor")
+            for k in old_value.allKeys():
+                new_value.setValue(k, old_value.value(k))
+        return new_value
 
     @staticmethod
-    def _layout_merken() -> bool:
+    def _layout_remember() -> bool:
         # Nicht in Tests/ohne Bildschirm: sonst haengt ein Testlauf vom
         # Fensterlayout des vorigen ab. Not in headless test runs.
         return QApplication.platformName() != "offscreen"
 
-    def _layout_wiederherstellen(self):
-        if not self._layout_merken():
+    def _layout_restore(self):
+        if not self._layout_remember():
             return
-        s = self._einstellungen()
+        s = self._settings()
         geo = s.value("fenster/geometrie")
-        zustand = s.value("fenster/docks")
+        state = s.value("fenster/docks")
         try:
             if geo is not None:
                 self.restoreGeometry(geo)
-            if zustand is not None:
-                self.restoreState(zustand, self._LAYOUT_VERSION)
+            if state is not None:
+                self.restoreState(state, self._LAYOUT_VERSION)
         except Exception as e:                       # kaputter Eintrag: Standard
             print(f"Fensterlayout nicht wiederhergestellt: {e}", file=sys.stderr)
 
     def closeEvent(self, event):
         # Ungespeicherter Forschungsbaum: nachfragen.
         # Unsaved tech tree: ask first.
-        if self._techtree_seite is not None and not self._techtree_seite.ask_discard():
+        if self._techtree_side is not None and not self._techtree_side.ask_discard():
             event.ignore()
             return
-        if self._layout_merken():
-            s = self._einstellungen()
+        if self._layout_remember():
+            s = self._settings()
             s.setValue("fenster/geometrie", self.saveGeometry())
             s.setValue("fenster/docks", self.saveState(self._LAYOUT_VERSION))
         super().closeEvent(event)

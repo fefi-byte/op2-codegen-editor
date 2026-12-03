@@ -38,28 +38,28 @@ if str(_CODEGEN) not in sys.path:
 
 import appconfig  # noqa: E402
 
-from . import rechenzeit  # noqa: E402
+from . import compute_time  # noqa: E402
 
 # Seiten der Klippenlinie im Editor -> om_cliff_side.
 # Cliff line sides in the editor -> om_cliff_side.
-SEITEN = {"links": 0, "rechts": 1, "oben": 2, "unten": 3}
+SIDES = {"links": 0, "rechts": 1, "oben": 2, "unten": 3}
 
-_zustand: dict = {}
+_state: dict = {}
 
 
-def _laden():
+def _load():
     """Bibliothek und Profil laden -> (modul, profil) oder None. Einmalig."""
-    if "ergebnis" in _zustand:
-        return _zustand["ergebnis"]
-    ergebnis = None
-    grund = ""
+    if "ergebnis" in _state:
+        return _state["ergebnis"]
+    result = None
+    reason = ""
     try:
-        if not appconfig.op2maplib_aktiv():
-            grund = "abgeschaltet ([terrain] op2maplib = false)"
+        if not appconfig.op2maplib_active():
+            reason = "abgeschaltet ([terrain] op2maplib = false)"
         else:
             d = appconfig.op2maplib_dir()
             if d is None:
-                grund = "OP2MappingLib nicht gefunden (Submodul fehlt?)"
+                reason = "OP2MappingLib nicht gefunden (Submodul fehlt?)"
             else:
                 # Welche DLL (EXE: aus den Quellen gebaut; selbst bauen; sonst
                 # die des Submoduls) entscheidet appconfig.op2maplib_dll.
@@ -72,152 +72,152 @@ def _laden():
                     sys.path.insert(0, binding)
                 # Mit Zeittabelle, stderr der DLL ins Zeitprotokoll (rechenzeit.py).
                 # With the stage table; the DLL's stderr goes to the timing log.
-                op2maplib = rechenzeit.bibliothek_laden(lambda: __import__("op2maplib"))
-                pfad = d / "profiles" / "op2.json"
-                profil = op2maplib.Profile.from_file(pfad)
-                ergebnis = (op2maplib, profil, pfad)
+                op2maplib = compute_time.library_load(lambda: __import__("op2maplib"))
+                file_path = d / "profiles" / "op2.json"
+                profile_ = op2maplib.Profile.from_file(file_path)
+                result = (op2maplib, profile_, file_path)
     except Exception as e:          # fehlende DLL, falsche Architektur, ...
-        grund = f"{type(e).__name__}: {e}"
-        ergebnis = None
-    if ergebnis is None:
-        print("OP2MappingLib nicht aktiv, Kartenfunktionen aus:", grund)
-        _zustand["grund"] = grund
+        reason = f"{type(e).__name__}: {e}"
+        result = None
+    if result is None:
+        print("OP2MappingLib nicht aktiv, Kartenfunktionen aus:", reason)
+        _state["grund"] = reason
     else:
-        print(f"OP2MappingLib {ergebnis[0].version()} aktiv")
-    _zustand["ergebnis"] = ergebnis
-    return ergebnis
+        print(f"OP2MappingLib {result[0].version()} aktiv")
+    _state["ergebnis"] = result
+    return result
 
 
-def bibliothek_info() -> str:
+def library_info() -> str:
     """Version, Pfad und Stand der geladenen Bibliothek (fuers Zeitprotokoll).
 
     Version, path and date of the loaded library (for the timing log)."""
-    if not verfuegbar():
+    if not is_available():
         return "nicht geladen"
     import time
     try:
-        pfad = Path(modul()._find_library())
-        stand = time.strftime("%Y-%m-%d %H:%M", time.localtime(pfad.stat().st_mtime))
-        return f"{modul().version()}, {pfad} ({pfad.stat().st_size // 1024} KB, {stand})"
+        file_path = Path(module()._find_library())
+        state = time.strftime("%Y-%m-%d %H:%M", time.localtime(file_path.stat().st_mtime))
+        return f"{module().version()}, {file_path} ({file_path.stat().st_size // 1024} KB, {state})"
     except Exception as e:
-        return f"{modul().version()} ({type(e).__name__}: {e})"
+        return f"{module().version()} ({type(e).__name__}: {e})"
 
 
-def verfuegbar() -> bool:
+def is_available() -> bool:
     """Ist OP2MappingLib geladen und eingeschaltet?"""
-    return _laden() is not None
+    return _load() is not None
 
 
-def modul():
+def module():
     """Das op2maplib-Modul (nur aufrufen, wenn `verfuegbar()`)."""
-    return _laden()[0]
+    return _load()[0]
 
 
-def profil():
+def profile_():
     """Das geladene Outpost-2-Profil (nur aufrufen, wenn `verfuegbar()`)."""
-    return _laden()[1]
+    return _load()[1]
 
 
-def profil_pfad() -> Path:
+def profile_path() -> Path:
     """Pfad der Profildatei (nur aufrufen, wenn `verfuegbar()`)."""
-    return _laden()[2]
+    return _load()[2]
 
 
-def fehlt_text() -> str:
+def missing_text() -> str:
     """Meldung, wenn die Kartenfunktionen ohne OP2MappingLib nicht gehen."""
-    _laden()
-    grund = _zustand.get("grund", "")
+    _load()
+    reason = _state.get("grund", "")
     return ("OP2MappingLib nicht verfuegbar, Kartenfunktionen (Neue Karte, Gelaende "
             "malen, Klippen) sind aus / OP2MappingLib unavailable, map functions are off"
-            + (f" ({grund})" if grund else ""))
+            + (f" ({reason})" if reason else ""))
 
 
-def boden(familie: str) -> int:
+def ground(family_: str) -> int:
     """Profil-Boden zu einer Editor-Familie ("mud", "san", ...) oder -1.
 
     -1 auch, wenn das Profil fuer den Boden keine Fuellkacheln hat -- dann
     kann die Bibliothek ihn nicht malen.
     Profile ground for an editor family, or -1 (also if it has no fill tiles).
     """
-    p = profil()
-    g = p.find_ground(familie)
+    p = profile_()
+    g = p.find_ground(family_)
     if g < 0 or p.ground_fill_count(g) <= 0:
         return -1
     return g
 
 
-def mischkarte(op2map, gitter: np.ndarray):
+def blend_map(op2map, grid: np.ndarray):
     """Frische BlendMap aus der Karte. `gitter`: Kachelindizes (h, w)."""
-    om = modul()
-    quellen = op2map.tileset_sources
-    zuordnung = []
+    om = module()
+    sources = op2map.tileset_sources
+    mapping = []
     for m in op2map.tile_mappings:
-        name = quellen[m.tileset_index].filename if m.tileset_index < len(quellen) else ""
-        zuordnung.append((name, int(m.tile_graphic_index)))
-    h, w = gitter.shape
-    return om.BlendMap(profil(), w, h, zuordnung,
-                       gitter.astype(np.int64).ravel().tolist())
+        name = sources[m.tileset_index].filename if m.tileset_index < len(sources) else ""
+        mapping.append((name, int(m.tile_graphic_index)))
+    h, w = grid.shape
+    return om.BlendMap(profile_(), w, h, mapping,
+                       grid.astype(np.int64).ravel().tolist())
 
 
 # Merkmalsarten und Symmetrien des Editors -> OP2MappingLib.
 # The editor's feature kinds and symmetries -> OP2MappingLib.
-_MERKMALE = {"tal": 0, "berg": 1, "plateau": 2, "frei": 3, "enge": 4}
-_MERKMAL_NAME = {v: k for k, v in _MERKMALE.items()}
-_SYMMETRIEN = {"none": 0, "mirror_x": 1, "mirror_y": 2, "rot180": 3, "quad": 4}
+_FEATURES = {"tal": 0, "berg": 1, "plateau": 2, "frei": 3, "enge": 4}
+_FEATURE_NAME = {v: k for k, v in _FEATURES.items()}
+_SYMMETRIES = {"none": 0, "mirror_x": 1, "mirror_y": 2, "rot180": 3, "quad": 4}
 
 
-def generieren(params):
+def generate_map(params):
     """Karte mit dem klassischen Generator von OP2MappingLib -> mapgen.GeneratedMap.
 
     Wirft RuntimeError, wenn die Bibliothek fehlt.
     Generate a map with OP2MappingLib's classic generator; RuntimeError without it.
     """
-    if not verfuegbar():
-        raise RuntimeError(fehlt_text())
-    gen = _einstellungen(params, gelernt=False)
-    return _ergebnis(gen.generate(profil()), params)
+    if not is_available():
+        raise RuntimeError(missing_text())
+    gen = _settings(params, learned=False)
+    return _result(gen.generate(profile_()), params)
 
 
 # Verlaeufe des Editors -> om_mapgen_set "gradient" (1..10 in dieser Reihenfolge).
 # The editor's gradients -> "gradient" 1..10 in this order.
-_VERLAEUFE = ("n-s", "s-n", "w-o", "o-w", "nw-so", "so-nw", "no-sw", "sw-no", "mitte-rand", "rand-mitte")
-_VERLAUF_BODEN = {"": -1, "mud": 0, "roc": 1, "san": 2}
+_HISTORIES = ("n-s", "s-n", "w-o", "o-w", "nw-so", "so-nw", "no-sw", "sw-no", "mitte-rand", "rand-mitte")
+_HISTORY_GROUND = {"": -1, "mud": 0, "roc": 1, "san": 2}
 
 
-def _einstellungen(params, gelernt: bool):
+def _settings(params, learned: bool):
     """MapGenParams -> op2maplib.MapGenerator."""
-    om = modul()
-    gen = om.MapGenerator("learned" if gelernt else "plains")
-    werte = {
+    om = module()
+    gen = om.MapGenerator("learned" if learned else "plains")
+    values_ = {
         "width": params.width, "height": params.height, "roughness": params.roughness,
-        "symmetry": _SYMMETRIEN.get(params.symmetry, 0), "spawns": params.spawns,
+        "symmetry": _SYMMETRIES.get(params.symmetry, 0), "spawns": params.spawns,
         "spawn_clearance": params.spawn_clearance, "cliffs": params.cliffs, "ramps": params.ramps,
-        "volcanoes": 0 if gelernt else params.volcanoes, "lava_zone_tiles": params.lava_zone_tiles,
-        "smooth": params.smooth, "vegetation_spacing": params.bewuchs_abstand,
+        "volcanoes": 0 if learned else params.volcanoes, "lava_zone_tiles": params.lava_zone_tiles,
+        "smooth": params.smooth, "vegetation_spacing": params.vegetation_distance,
         "min_biome": params.min_biome, "details": params.details,
-        "landscape": 1 if params.landschaft else 0, "rivers": params.fluesse,
-        "mountains": params.berge, "mountain_density": params.berg_dichte,
-        "gorges": params.schluchten, "valleys": params.taeler, "plateaus": params.hochebenen,
+        "landscape": 1 if params.landscape else 0, "rivers": params.rivers,
+        "mountains": params.mountains, "mountain_density": params.mountain_density,
+        "gorges": params.canyons, "valleys": params.valleys, "plateaus": params.plateaus,
         # Klippen laufen wie im Original ueber den Rand (die Bibliothek nimmt das
         # nur, wo es geht: ohne Vulkane, Merkmale, Landschaftsmodus).
         # Cliffs run off the map as in the originals where the library allows it.
         "world_cutout": 1 if params.cliffs > 0 else 0,
-        "learned_rocks": 1 if params.berg_felsen else 0,
+        "learned_rocks": 1 if params.mountain_rocks else 0,
     }
-    if gelernt:
-        werte.update({
-            "coherence": params.grossform, "calm_terrain": params.gelaende_ruhe,
-            "biome_calm": params.biom_ruhe, "lava_rock": params.lavafels,
-            "volcanoes_small": params.vulkane[0], "volcanoes_medium": params.vulkane[1],
-            "volcanoes_large": params.vulkane[2],
-            "craters": params.krater, "cracks": params.risse, "debris": params.truemmer,
-            "gradient": _VERLAEUFE.index(params.verlauf) + 1 if params.verlauf in _VERLAEUFE else 0,
-            "gradient_ground_start": _VERLAUF_BODEN.get(params.verlauf_boden[0], -1),
-            "gradient_ground_end": _VERLAUF_BODEN.get(params.verlauf_boden[1], -1),
-            "gradient_terrain_start": params.verlauf_gelaende[0],
-            "gradient_terrain_end": params.verlauf_gelaende[1],
+    if learned:
+        values_.update({
+            "coherence": params.large_shape, "calm_terrain": params.terrain_rest,
+            "biome_calm": params.biome_rest, "lava_rock": params.lava_rock,
+            "volcanoes_small": params.volcano_list[0], "volcanoes_medium": params.volcano_list[1],
+            "volcanoes_large": params.volcano_list[2],
+            "craters": params.crater, "cracks": params.cracks, "debris": params.rubble,
+            "gradient": _HISTORIES.index(params.history_) + 1 if params.history_ in _HISTORIES else 0,
+            "gradient_ground_start": _HISTORY_GROUND.get(params.history_ground[0], -1),
+            "gradient_ground_end": _HISTORY_GROUND.get(params.history_ground[1], -1),
+            "gradient_terrain_start": params.history_terrain[0],
+            "gradient_terrain_end": params.history_terrain[1],
         })
-    for k, v in werte.items():
+    for k, v in values_.items():
         gen.set(k, v)
     # Anordnung der Startpunkte: erst ab OP2MappingLib 0.4 (aeltere kennen den Schluessel
     # nicht und legen sie wie bisher). Spawn layout needs 0.4; older libraries keep the old picking.
@@ -227,23 +227,23 @@ def _einstellungen(params, gelernt: bool):
         pass
     gen.set("seed", int(params.seed) & 0xFFFFFFFFFFFFFFFF)
     gen.set_mix({k: float(v) for k, v in params.mix.items() if v > 0} or {"mud": 1.0})
-    if not gelernt:
+    if not learned:
         for f in params.features:
-            if f.kind in _MERKMALE:
-                gen.add_feature(_MERKMALE[f.kind], f.where or "", f.to or "", float(f.size), bool(f.lava))
+            if f.kind in _FEATURES:
+                gen.add_feature(_FEATURES[f.kind], f.where or "", f.to or "", float(f.size), bool(f.lava))
     return gen
 
 
-def _ergebnis(r, params):
+def _result(r, params):
     """Ergebnis der Bibliothek -> mapgen.GeneratedMap. Library result -> GeneratedMap."""
     import mapgen
-    p = profil()
+    p = profile_()
     h, w = r.height, r.width
     st = r.stats
-    anteile = {p.ground_id(g): s for g, s in enumerate(r.ground_shares) if s > 0}
-    zonen = {}
+    shares = {p.ground_id(g): s for g, s in enumerate(r.ground_shares) if s > 0}
+    zones = {}
     if st["mountains"] or st["plateaus"]:
-        zonen = {"berge": int(st["mountains"]), "hochebenen": int(st["plateaus"]),
+        zones = {"berge": int(st["mountains"]), "hochebenen": int(st["plateaus"]),
                  "schluchten": int(st["gorges"]), "durchfahrbar": int(st["gorges_passable"]),
                  "undicht": int(st["mountains_leaky"]), "unerreichbar": int(st["plateaus_unreachable"]),
                  "bauplatz": float(st["build"])}
@@ -252,43 +252,43 @@ def _ergebnis(r, params):
         cells=np.array(r.cell_types, dtype=np.uint8).reshape(h, w),
         spawns=[tuple(s) for s in r.spawns],
         passable_share=st["passable"],
-        family_share=anteile,
+        family_share=shares,
         connected=bool(st["connected"]),
         volcanoes=[tuple(v) for v in r.volcanoes],
         lava_zones=[[tuple(c) for c in z] for z in r.lava_zones],
         plateau_share=st["plateau"],
         detail_share=st["details"],
-        features={_MERKMAL_NAME[k]: n for k, n in enumerate(r.feature_report)},
-        feature_spots=[(_MERKMAL_NAME.get(k, str(k)), x, y, s) for k, x, y, s in r.features],
-        fluss_share=st["rivers"],
-        zonen=zonen,
+        features={_FEATURE_NAME[k]: n for k, n in enumerate(r.feature_report)},
+        feature_spots=[(_FEATURE_NAME.get(k, str(k)), x, y, s) for k, x, y, s in r.features],
+        river_share=st["rivers"],
+        zones=zones,
     )
 
 
 # ---------------------------------------------------------------------------
 # Gelernter Generator / learned generator
 
-def modell():
+def model_():
     """Die Netze des gelernten Generators (profiles/op2-net.bin) oder None. Einmalig geladen."""
-    if "modell" not in _zustand:
+    if "modell" not in _state:
         m = None
         try:
-            if verfuegbar() and hasattr(modul(), "LearnedModel"):
-                datei = appconfig.op2maplib_dir() / "profiles" / "op2-net.bin"
-                m = modul().LearnedModel.from_file(datei)
+            if is_available() and hasattr(module(), "LearnedModel"):
+                file_ = appconfig.op2maplib_dir() / "profiles" / "op2-net.bin"
+                m = module().LearnedModel.from_file(file_)
         except Exception as e:
             print("Gelernter Generator nicht verfuegbar:", f"{type(e).__name__}: {e}")
             m = None
-        _zustand["modell"] = m
-    return _zustand["modell"]
+        _state["modell"] = m
+    return _state["modell"]
 
 
-def gelernt_verfuegbar() -> bool:
+def learned_available() -> bool:
     """Kann der gelernte Generator laufen (Bibliothek mit Generator und Netzdatei)?"""
-    return modell() is not None
+    return model_() is not None
 
 
-def threads_vorgabe() -> int:
+def threads_preset() -> int:
     """Rechenthreads ohne eigene Einstellung: alle logischen Kerne. Das Ergebnis
     haengt nicht von der Threadzahl ab.
 
@@ -301,7 +301,7 @@ def threads_vorgabe() -> int:
     Default compute threads: all logical processors. Not "all but one": the
     library paints up to 8 chunks at once with ``threads // 8`` threads each, so
     15 threads worked like 8 there."""
-    return max(1, rechenzeit.logische_kerne())
+    return max(1, compute_time.logical_cores())
 
 
 def threads_text(threads: int) -> str:
@@ -309,14 +309,14 @@ def threads_text(threads: int) -> str:
     Thread count for the timing log."""
     if int(threads) > 0:
         return f"{int(threads)} (fest)"
-    return f"automatisch -> {threads_vorgabe()}"
+    return f"automatisch -> {threads_preset()}"
 
 
-class Abgebrochen(Exception):
+class Canceled(Exception):
     """Die Rechnung wurde abgebrochen. The computation was cancelled."""
 
 
-class Skizze:
+class Sketch:
     """Die Skizze einer gelernten Karte auf halber Aufloesung: Waende (0 keine,
     1..8 Fallrichtung O..NO) und Boeden (0 Erde, 1 Fels, 2 Sand, 3 Bewuchs, 4 sonst).
 
@@ -328,66 +328,66 @@ class Skizze:
     The sketch of a learned map at half resolution. `gelernt` is the library's
     kept sketch the map is painted from (None with older libraries), `stufe` the
     quality it was drawn for."""
-    def __init__(self, wand: np.ndarray, boden: np.ndarray, gelernt=None,
-                 stufe: str = "schnell"):
-        self.wand, self.boden = wand, boden
-        self.gelernt = gelernt
-        self.stufe = stufe
+    def __init__(self, wall: np.ndarray, ground: np.ndarray, learned=None,
+                 level_: str = "schnell"):
+        self.wall, self.ground = wall, ground
+        self.learned = learned
+        self.level_ = level_
 
 
-def _gelernt_aufruf(aufruf, threads: int, fortschritt, abbruch, protokoll=None):
+def _learned_call(call, threads: int, progress_, abort, log=None):
     """Einen Aufruf des gelernten Generators ausfuehren: `aufruf(threads, melde)`,
     mit Threadvorgabe, Abbruch, voller Leistung und stderr ins Zeitprotokoll.
     Runs one learned-generator call with threads, cancel and the timing log."""
-    om = modul()
+    om = module()
 
-    def melde(anteil):
-        if abbruch is not None and abbruch():
+    def report(share):
+        if abort is not None and abort():
             return False
-        if fortschritt is not None:
-            fortschritt(float(anteil))
+        if progress_ is not None:
+            progress_(float(share))
         return True
     # 0 = Vorgabe des Editors (nicht die der Bibliothek: halbe Kerne, hoechstens 8).
     # 0 = the editor's default, not the library's (half the cores, at most 8).
-    zeile = f"Threads: {threads_text(threads)}"
-    threads = int(threads) if int(threads) > 0 else threads_vorgabe()
-    notizen = protokoll.notizen if protokoll is not None else None
-    if protokoll is not None and zeile not in protokoll.notizen:
-        protokoll.notiz(zeile)
+    line = f"Threads: {threads_text(threads)}"
+    threads = int(threads) if int(threads) > 0 else threads_preset()
+    notes = log.notes if log is not None else None
+    if log is not None and line not in log.notes:
+        log.note(line)
     try:
-        with rechenzeit.volle_leistung(notizen), rechenzeit.stderr_ins_protokoll():
-            return aufruf(threads, melde)
+        with compute_time.full_performance(notes), compute_time.stderr_ins_log():
+            return call(threads, report)
     except om.Op2MapLibError as e:
-        if abbruch is not None and abbruch():
-            raise Abgebrochen from e
+        if abort is not None and abort():
+            raise Canceled from e
         raise
 
 
-def _modell_pruefen():
-    m = modell()
+def _model_check():
+    m = model_()
     if m is None:
-        raise RuntimeError(fehlt_text())
+        raise RuntimeError(missing_text())
     return m
 
 
-def _gelernt(params, qualitaet: int, threads: int, fortschritt, abbruch, protokoll=None):
-    m = _modell_pruefen()
-    return _gelernt_aufruf(
-        lambda t, melde: _einstellungen(params, gelernt=True).generate_learned(
-            profil(), m, qualitaet, t, melde),
-        threads, fortschritt, abbruch, protokoll)
+def _learned(params, quality: int, threads: int, progress_, abort, log=None):
+    m = _model_check()
+    return _learned_call(
+        lambda t, report: _settings(params, learned=True).generate_learned(
+            profile_(), m, quality, t, report),
+        threads, progress_, abort, log)
 
 
-def _qualitaet(stufe: str) -> int:
-    q = modul().LearnedQuality
-    return q.GOOD if stufe == "gut" else q.FAST
+def _quality(level_: str) -> int:
+    q = module().LearnedQuality
+    return q.GOOD if level_ == "gut" else q.FAST
 
 
-def skizze_aufhebbar() -> bool:
+def sketch_undoable() -> bool:
     """Kann die Bibliothek aus einer fertigen Skizze malen (OML 0a090dd)?
     Can the library paint from a kept sketch?"""
-    return (verfuegbar() and hasattr(modul(), "LearnedSketch")
-            and hasattr(modul().MapGenerator, "sketch_learned"))
+    return (is_available() and hasattr(module(), "LearnedSketch")
+            and hasattr(module().MapGenerator, "sketch_learned"))
 
 
 # Die Skizze rechnet das Panel fuer jede Groesse vorab: sie wird als grobe Karte
@@ -401,32 +401,32 @@ def skizze_aufhebbar() -> bool:
 # the same as generate_learned, without drawing the sketch twice (editor#25).
 
 
-def skizze(params, threads: int = 0, abbruch=None, protokoll=None,
-           stufe: str = "schnell") -> Skizze:
+def sketch_(params, threads: int = 0, abort=None, log=None,
+           level_: str = "schnell") -> Sketch:
     """Nur die Skizze, fuer die Vorschau (etwa eine Sekunde bei 128x128); mit
     neuer Bibliothek zum Malen aufgehoben. `stufe`: Stufe, mit der die Karte
     danach gemalt wird ("schnell" oder "gut").
     Only the sketch, kept for painting; `stufe` = the quality painted later."""
-    if not skizze_aufhebbar():
-        r = _gelernt(params, modul().LearnedQuality.SKETCH, threads, None, abbruch, protokoll)
+    if not sketch_undoable():
+        r = _learned(params, module().LearnedQuality.SKETCH, threads, None, abort, log)
         form = (r.sketch_height, r.sketch_width)
-        return Skizze(np.array(r.sketch_walls, np.uint8).reshape(form),
+        return Sketch(np.array(r.sketch_walls, np.uint8).reshape(form),
                       np.array(r.sketch_grounds, np.uint8).reshape(form))
-    m = _modell_pruefen()
-    ks = _gelernt_aufruf(
-        lambda t, melde: _einstellungen(params, gelernt=True).sketch_learned(
-            profil(), m, _qualitaet(stufe), t, melde),
-        threads, None, abbruch, protokoll)
+    m = _model_check()
+    ks = _learned_call(
+        lambda t, report: _settings(params, learned=True).sketch_learned(
+            profile_(), m, _quality(level_), t, report),
+        threads, None, abort, log)
     r = ks.sketch
     form = (r.sketch_height, r.sketch_width)
-    gut = ks.quality == modul().LearnedQuality.SKETCH_GOOD
-    return Skizze(np.array(r.sketch_walls, np.uint8).reshape(form),
+    good = ks.quality == module().LearnedQuality.SKETCH_GOOD
+    return Sketch(np.array(r.sketch_walls, np.uint8).reshape(form),
                   np.array(r.sketch_grounds, np.uint8).reshape(form),
-                  ks, "gut" if gut else "schnell")
+                  ks, "gut" if good else "schnell")
 
 
-def generieren_gelernt(params, stufe: str = "schnell", threads: int = 0,
-                       fortschritt=None, abbruch=None, protokoll=None, skizze=None):
+def generate_map_learned(params, level_: str = "schnell", threads: int = 0,
+                       progress_=None, abort=None, log=None, sketch_=None):
     """Karte mit dem gelernten Generator -> mapgen.GeneratedMap.
     `stufe`: "schnell" oder "gut"; `fortschritt(anteil)`, `abbruch()` -> True bricht ab;
     `protokoll`: rechenzeit.Protokoll fuer das Zeitprotokoll (oder None).
@@ -434,30 +434,30 @@ def generieren_gelernt(params, stufe: str = "schnell", threads: int = 0,
     ihr gemalt, gleich wie ohne, aber ohne die Skizze noch einmal zu rechnen
     (eine Skizze der anderen Stufe rechnet die Bibliothek vorher selbst neu).
     `skizze`: a sketch of exactly these params; the map is painted from it."""
-    ks = getattr(skizze, "gelernt", None)
+    ks = getattr(sketch_, "learned", None)
     if ks is None:
-        r = _gelernt(params, _qualitaet(stufe), threads, fortschritt, abbruch, protokoll)
-        return _ergebnis(r, params)
-    m = _modell_pruefen()
-    r = _gelernt_aufruf(
-        lambda t, melde: ks.paint(profil(), m, _qualitaet(stufe), t, melde),
-        threads, fortschritt, abbruch, protokoll)
-    return _ergebnis(r, params)
+        r = _learned(params, _quality(level_), threads, progress_, abort, log)
+        return _result(r, params)
+    m = _model_check()
+    r = _learned_call(
+        lambda t, report: ks.paint(profile_(), m, _quality(level_), t, report),
+        threads, progress_, abort, log)
+    return _result(r, params)
 
 
-_FARBEN = np.array([(118, 110, 92), (74, 80, 84), (196, 110, 20), (96, 104, 74),
+_COLORS = np.array([(118, 110, 92), (74, 80, 84), (196, 110, 20), (96, 104, 74),
                     (118, 110, 92)], np.uint8)
 
 
-def skizzenbild(sk: Skizze) -> np.ndarray:
+def sketch_image(sk: Sketch) -> np.ndarray:
     """Vorschaubild der Skizze (h/2, w/2, 3). Preview image of the sketch."""
-    bild = _FARBEN[np.minimum(sk.boden, 4)].copy()
-    bild[sk.wand > 0] = (34, 28, 20)
-    bild[np.isin(sk.wand, (6, 7, 8))] = (66, 58, 46)
-    return bild
+    img_ = _COLORS[np.minimum(sk.ground, 4)].copy()
+    img_[sk.wall > 0] = (34, 28, 20)
+    img_[np.isin(sk.wall, (6, 7, 8))] = (66, 58, 46)
+    return img_
 
 
-def boden_feld(bm, x0: int, y0: int, x1: int, y1: int) -> np.ndarray:
+def ground_field(bm, x0: int, y0: int, x1: int, y1: int) -> np.ndarray:
     """Boden der Bibliothek je Zelle im Rechteck (inklusive) -> (h, w), -1 = fest."""
     return np.array([[bm.ground_at(x, y) for x in range(x0, x1 + 1)]
                      for y in range(y0, y1 + 1)], dtype=np.int16)

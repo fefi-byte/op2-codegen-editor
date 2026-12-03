@@ -254,7 +254,7 @@ def _build_codegen_context(mission: Mission) -> dict:
 
 
 
-def _op2ki_spieler(mission) -> list:
+def _op2ki_player(mission) -> list:
     """(Index, PlayerSpec) aller KI-Spieler, die die op2-ki steuert.
 
     (index, PlayerSpec) of all AI players controlled by op2-ki."""
@@ -262,25 +262,25 @@ def _op2ki_spieler(mission) -> list:
             if getattr(p, "op2ki", False) and not p.is_human]
 
 
-def _op2ki_benutzt(mission) -> bool:
+def _op2ki_used(mission) -> bool:
     """Braucht die Mission op2ki.hpp? (op2-ki-Spieler, op2-ki-Befehle oder -Bedingungen in den Triggern)"""
-    if _op2ki_spieler(mission):
+    if _op2ki_player(mission):
         return True
     from mission_model import SUB_ACTION_LISTS
 
-    def suche(aktionen) -> bool:
-        for a in aktionen or []:
+    def search_(act_list) -> bool:
+        for a in act_list or []:
             if getattr(a, "kind", "") == "op2ki":
                 return True
             if any(getattr(c, "kind", "") == "op2kiStatus" for c in (getattr(a, "conditions", None) or [])):
                 return True
-            if any(suche(getattr(a, k, None)) for k in SUB_ACTION_LISTS):
+            if any(search_(getattr(a, k, None)) for k in SUB_ACTION_LISTS):
                 return True
         return False
-    return any(suche(getattr(t, "actions", None)) for t in (mission.triggers or []))
+    return any(search_(getattr(t, "actions", None)) for t in (mission.triggers or []))
 
 
-def _op2ki_parametertext(p) -> str:
+def _op2ki_parameter_text(p) -> str:
     """Stellschrauben-Text der op2-ki fuer einen Spieler ("name=wert" je Zeile).
 
     Rolle 1..3 schaltet den Missionsmodus ein; die freien Zeilen kommen danach
@@ -288,23 +288,23 @@ def _op2ki_parametertext(p) -> str:
 
     Settings text for one player; role 1..3 enables mission mode, the free
     lines follow and override single values."""
-    zeilen = []
-    rolle = int(getattr(p, "op2ki_rolle", 0) or 0)
-    if rolle > 0:
-        zeilen += ["missionsModus=1", f"rolle={rolle}"]
+    line_list = []
+    role = int(getattr(p, "op2ki_rolle", 0) or 0)
+    if role > 0:
+        line_list += ["missionsModus=1", f"rolle={role}"]
     for z in (getattr(p, "op2ki_parameter", "") or "").replace(";", "\n").splitlines():
         z = z.strip()
         if z and not z.startswith("#") and "=" in z:
-            zeilen.append(z)
-    return "".join(z + "\n" for z in zeilen)
+            line_list.append(z)
+    return "".join(z + "\n" for z in line_list)
 
 
 def _emit_op2ki_start(mission) -> list[str]:
     """InitProc-Zeilen: op2ki.dll laden und je KI-Spieler starten.
 
     InitProc lines: load op2ki.dll and start it per AI player."""
-    spieler = _op2ki_spieler(mission)
-    if not spieler:
+    player_ = _op2ki_player(mission)
+    if not player_:
         return []
     z = ["",
          "    // --- op2-ki (eigenes Projekt; op2ki.dll liegt neben der Mission im OPU-Ordner) ---",
@@ -314,16 +314,16 @@ def _emit_op2ki_start(mission) -> list[str]:
          '    else AddGameMessage("KI: op2ki.dll fehlt - die KI-Spieler bleiben ohne Steuerung (siehe OPU\\\\logs)");',
          "    {",
          "        const int w = GameMapEx::GetMapWidth(), h = GameMapEx::GetMapHeight();"]
-    for idx, p in spieler:
+    for idx, p in player_:
         x = int(getattr(p, "op2ki_x", -1))
         y = int(getattr(p, "op2ki_y", -1))
         xe = str(x) if x >= 0 else "w / 2"
         ye = str(y) if y >= 0 else "h / 2"
-        basis = "true" if getattr(p, "op2ki_startbasis", True) else "false"
-        text = _op2ki_parametertext(p)
+        base = "true" if getattr(p, "op2ki_startbasis", True) else "false"
+        text = _op2ki_parameter_text(p)
         if text:
             z.append(f"        op2ki::parameterText[{idx}] = {_cpp_string(text)};")
-        z.append(f"        op2ki::start({idx}, MkXY(1, 1), w, h, {xe}, {ye}, {basis}, 3, 3, 500);")
+        z.append(f"        op2ki::start({idx}, MkXY(1, 1), w, h, {xe}, {ye}, {base}, 3, 3, 500);")
         z.append(f'        op2::log::linef("InitProc: op2-ki Spieler {idx} -> %s", op2::log::kiPath());')
     z.append("    }")
     return z
@@ -351,7 +351,7 @@ def generate_levelmain(mission: Mission) -> str:
     add("#include <HFL/Source/HFL.h>")
     add('#include "op2_log.hpp"')
     add('#include "op2_crash.hpp"')
-    if _op2ki_benutzt(mission):
+    if _op2ki_used(mission):
         add('#include "op2ki.hpp"')
     add("")
 
@@ -495,7 +495,7 @@ def generate_levelmain(mission: Mission) -> str:
             add(f"    bool {h}_an;")
     # op2-ki: was die KI nach dem Laden wieder braucht (Start, Stellschrauben, Phase, Verteidigung)
     # op2-ki: what the AI needs again after loading a saved game
-    if _op2ki_benutzt(mission):
+    if _op2ki_used(mission):
         add("    op2ki::Speicher op2ki;")
     add("};")
     add("static MissionSave g_save;")
@@ -716,11 +716,11 @@ def generate_levelmain(mission: Mission) -> str:
     add("    // UnitEx queries like GetCurAction only return sentinel values.")
     add("    HFLInit();")
     add("    diff = kDiff[Player[0].Difficulty()];")
-    if _op2ki_benutzt(mission):
+    if _op2ki_used(mission):
         # nach dem Laden eines Spielstands: die KI aus der Spiellage neu starten (op2ki::fortsetzen)
         add("    op2ki::speicher(&g_save.op2ki);")
         add("    op2ki::fortsetzen();")
-    for idx, _p in _op2ki_spieler(mission):
+    for idx, _p in _op2ki_player(mission):
         add(f"    op2ki::schritt({idx});")
     add("}")
     add("")

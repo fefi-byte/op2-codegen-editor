@@ -118,7 +118,7 @@ class GroupsPanel(QWidget):
         self.form.addRow(tr("groups.row_targets"), self.target_text)
 
         self.name.textChanged.connect(self._store_current)
-        self.name.editingFinished.connect(self.umbenennen_nachziehen)
+        self.name.editingFinished.connect(self.rename_follow_up)
         self.folder.textChanged.connect(self._store_current)
         self.folder.editingFinished.connect(self._refresh_list)
         for w in (self.player, self.rect_x, self.rect_y, self.rect_w, self.rect_h):
@@ -137,7 +137,7 @@ class GroupsPanel(QWidget):
         detail_scroll.setWidgetResizable(True)
         detail_scroll.setWidget(detail_inner)
 
-        self._listenteil = left
+        self._list_part = left
         splitter = QSplitter(Qt.Vertical)
         splitter.addWidget(left)
         splitter.addWidget(detail_scroll)
@@ -151,11 +151,11 @@ class GroupsPanel(QWidget):
 
     # --- Öffentliche API ---
 
-    def als_editor(self, an: bool) -> None:
+    def as_editor(self, on_: bool) -> None:
         """Im neuen Layout: nur das Formular zeigen, die Liste steht links in
         der Missionsgliederung. / Show the form only; the list lives in the
         mission outline."""
-        self._listenteil.setVisible(not an)
+        self._list_part.setVisible(not on_)
 
     def load(self):
         w = self._window
@@ -396,7 +396,7 @@ class GroupsPanel(QWidget):
         if item:
             self.glist.setCurrentItem(item)
 
-    def umbenennen_nachziehen(self):
+    def rename_follow_up(self):
         """Hat die gewaehlte Gruppe seit dem Laden einen neuen Namen, alle
         Verweise darauf (Trigger, Aktionen, Bedingungen, andere Gruppen)
         mitziehen. Erst nach der Eingabe, nicht je Tastendruck: unterwegs
@@ -406,17 +406,17 @@ class GroupsPanel(QWidget):
         reference to it. Done after editing, not per keystroke."""
         if not (0 <= self._idx < len(self.groups)):
             return
-        alt = getattr(self, "_name_alt", "")
-        neu = self.groups[self._idx].name
-        if not alt or alt == neu:
+        old_value = getattr(self, "_name_old", "")
+        new_value = self.groups[self._idx].name
+        if not old_value or old_value == new_value:
             return
-        andere = [g.name for j, g in enumerate(self.groups) if j != self._idx]
-        if alt not in andere and neu not in andere:
-            self._window._gruppe_umbenennen(alt, neu)
-        self._name_alt = neu
+        other = [g.name for j, g in enumerate(self.groups) if j != self._idx]
+        if old_value not in other and new_value not in other:
+            self._window._group_rename(old_value, new_value)
+        self._name_old = new_value
 
     def _on_item_changed(self, current, previous):
-        self.umbenennen_nachziehen()
+        self.rename_follow_up()
         if current is None:
             self._idx = -1
             self._set_form_enabled(False)
@@ -517,7 +517,7 @@ class GroupsPanel(QWidget):
         is_mining = isinstance(group, MiningGroupSpec)
         has_rect = not is_reinforce
         self._loading = True
-        self._name_alt = group.name
+        self._name_old = group.name
         self.name.setText(group.name)
         self.folder.setText(getattr(group, 'folder', '') or '')
         gtype_name = ("MiningGroup" if is_mining else

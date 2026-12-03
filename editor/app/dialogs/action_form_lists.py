@@ -16,7 +16,7 @@ from ..style import (ACTION_CATEGORY_COLOR, ACTION_SECTION_COLOR, CONDITION_SECT
                      IF_LOOP_COLOR, SURFACE1, apply_role, tint_button_stylesheet, tint_stylesheet)
 
 
-class _ListenMixin:
+class _ListsMixin:
     """Listenhelfer (Wegpunkte, Wellen, Bauten, ...); von ActionInlineForm geerbt."""
 
     def _patrol_points(self) -> list:

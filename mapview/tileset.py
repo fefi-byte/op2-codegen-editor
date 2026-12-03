@@ -127,12 +127,12 @@ def decode_bmp_tileset(data: bytes) -> Tileset:
     import io
     from PIL import Image
 
-    im = Image.open(io.BytesIO(data))
-    if im.mode != "P":
-        im = im.convert("P")
-    pixels = np.asarray(im, dtype=np.uint8)            # (H, 32) Indizes (top-down)
+    pil_img = Image.open(io.BytesIO(data))
+    if pil_img.mode != "P":
+        pil_img = pil_img.convert("P")
+    pixels = np.asarray(pil_img, dtype=np.uint8)            # (H, 32) Indizes (top-down)
     # (H, 32) indices (top-down)
-    raw = bytes(im.getpalette() or b"")
+    raw = bytes(pil_img.getpalette() or b"")
     # Die Palette wird auf genau 256 Eintraege aufgefuellt/zugeschnitten (8bpp).
     # The palette is padded/sliced to exactly 256 entries (8bpp).
     palette = np.zeros((256, 3), dtype=np.uint8)

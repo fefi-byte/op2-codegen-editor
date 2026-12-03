@@ -26,51 +26,51 @@ from . import i18n
 from .i18n import tr
 
 
-def ist_op2_ordner(ordner: Path) -> bool:
+def is_op2_folder(folder_: Path) -> bool:
     """True, wenn ``ordner`` OPU/OPULauncher.exe enthaelt (Outpost 2 1.4.1)."""
-    return (ordner / "OPU" / "OPULauncher.exe").is_file()
+    return (folder_ / "OPU" / "OPULauncher.exe").is_file()
 
 
-def _normalisieren(ordner: Path) -> Path:
+def _normalize(folder_: Path) -> Path:
     # Wer den OPU-Ordner selbst waehlt, meint dessen Elternordner.
     # Choosing the OPU folder itself means its parent.
-    if ordner.name.lower() == "opu" and (ordner / "OPULauncher.exe").is_file():
-        return ordner.parent
-    return ordner
+    if folder_.name.lower() == "opu" and (folder_ / "OPULauncher.exe").is_file():
+        return folder_.parent
+    return folder_
 
 
-def sicherstellen() -> bool:
+def ensure() -> bool:
     """Gueltigen Spielordner sicherstellen. False = Nutzer hat abgebrochen.
 
     Make sure a valid game folder is configured. False = the user cancelled.
     """
     appconfig.ensure_default_file()
     i18n.init(appconfig.language())
-    aktuell = appconfig.game_path()
-    if ist_op2_ordner(aktuell):
+    current = appconfig.game_path()
+    if is_op2_folder(current):
         return True
     # Aeltere config.ini zeigen oft direkt auf den OPU-Ordner: still auf den Hauptordner umstellen.
     # Older config.ini files often point at the OPU folder itself: switch to the main folder quietly.
-    oben = _normalisieren(aktuell)
-    if oben != aktuell and ist_op2_ordner(oben):
-        appconfig.set_game_path(str(oben))
+    top_ = _normalize(current)
+    if top_ != current and is_op2_folder(top_):
+        appconfig.set_game_path(str(top_))
         return True
 
-    text = tr("op2_folder.missing_text", path=aktuell)
-    start = str(aktuell if aktuell.is_dir() else Path.home())
+    text = tr("op2_folder.missing_text", path=current)
+    start = str(current if current.is_dir() else Path.home())
     while True:
-        antwort = QMessageBox.question(
+        answer = QMessageBox.question(
             None, tr("op2_folder.title"), text,
             QMessageBox.Ok | QMessageBox.Cancel, QMessageBox.Ok)
-        if antwort != QMessageBox.Ok:
+        if answer != QMessageBox.Ok:
             return False
-        gewaehlt = QFileDialog.getExistingDirectory(
+        chosen = QFileDialog.getExistingDirectory(
             None, tr("op2_folder.dialog_title"), start)
-        if not gewaehlt:
+        if not chosen:
             continue
-        ordner = _normalisieren(Path(gewaehlt))
-        if ist_op2_ordner(ordner):
-            appconfig.set_game_path(str(ordner))
+        folder_ = _normalize(Path(chosen))
+        if is_op2_folder(folder_):
+            appconfig.set_game_path(str(folder_))
             return True
-        start = gewaehlt
-        text = tr("op2_folder.invalid_text", path=ordner)
+        start = chosen
+        text = tr("op2_folder.invalid_text", path=folder_)

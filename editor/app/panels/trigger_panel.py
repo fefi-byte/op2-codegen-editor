@@ -108,14 +108,14 @@ class TriggerPanel(QWidget):
         self.form.addRow(tr("triggers.lbl_folder"), self.folder)
         # Farbe: nur fuer die Uebersicht in der Gliederung.
         # Colour: only for orientation in the outline.
-        from ..style import TRIGGER_FARBEN
-        self.farbe = QComboBox()
-        self.farbe.addItem(tr("triggers.color_none"), "")
-        for key, hexwert in TRIGGER_FARBEN.items():
+        from ..style import TRIGGER_COLORS
+        self.color_ = QComboBox()
+        self.color_.addItem(tr("triggers.color_none"), "")
+        for key, hex_value in TRIGGER_COLORS.items():
             pm = QPixmap(12, 12)
-            pm.fill(QColor(hexwert))
-            self.farbe.addItem(QIcon(pm), tr(f"triggers.color_{key}"), key)
-        self.form.addRow(tr("triggers.lbl_color"), self.farbe)
+            pm.fill(QColor(hex_value))
+            self.color_.addItem(QIcon(pm), tr(f"triggers.color_{key}"), key)
+        self.form.addRow(tr("triggers.lbl_color"), self.color_)
         self.form.addRow(tr("triggers.lbl_comment"), self.comment)
         self.form.addRow(self.at_start)
         self.form.addRow(self.one_shot)
@@ -148,14 +148,14 @@ class TriggerPanel(QWidget):
         # Pick the trigger condition's position/area on the map.
         self.pick_btn = QPushButton(tr("triggers.btn_pick_map"))
         self.pick_btn.setToolTip(tr("triggers.tip_pick_map"))
-        self.pick_btn.clicked.connect(self._ausloeser_pick)
+        self.pick_btn.clicked.connect(self._trigger_pick)
         self.form.addRow("", self.pick_btn)
 
         self.name.textChanged.connect(self._store_current)
-        self.name.editingFinished.connect(self.umbenennen_nachziehen)
+        self.name.editingFinished.connect(self.rename_follow_up)
         self.folder.textChanged.connect(self._store_current)
-        self.farbe.currentIndexChanged.connect(self._store_current)
-        self.at_start.toggled.connect(lambda *_: self.ablauf_auffrischen())
+        self.color_.currentIndexChanged.connect(self._store_current)
+        self.at_start.toggled.connect(lambda *_: self.flow_refresh())
         self.comment.textChanged.connect(self._store_current)
         self.folder.editingFinished.connect(self._refresh_list)
         for w in (self.cond, self.compare, self.resource, self.building,
@@ -182,8 +182,8 @@ class TriggerPanel(QWidget):
         self.unit_checks_container.setVisible(False)
         # Zusaetzliche Bedingungen (UND/ODER) -- gelten zusaetzlich zum
         # Ausloeser. / Extra conditions on top of the trigger condition.
-        self.zusatz_box = QWidget()
-        zl = QVBoxLayout(self.zusatz_box)
+        self.extra_box = QWidget()
+        zl = QVBoxLayout(self.extra_box)
         zl.setContentsMargins(0, 6, 0, 0)
         zt = QLabel(tr("triggers.lbl_extra"))
         zt.setProperty("role", "section")
@@ -192,10 +192,10 @@ class TriggerPanel(QWidget):
         zh.setWordWrap(True)
         zh.setProperty("secondary", "true")
         zl.addWidget(zh)
-        self.zusatz_layout = QVBoxLayout()
-        zl.addLayout(self.zusatz_layout)
-        self.zusatz_widget = None
-        cond_layout.addWidget(self.zusatz_box)
+        self.extra_layout = QVBoxLayout()
+        zl.addLayout(self.extra_layout)
+        self.extra_widget = None
+        cond_layout.addWidget(self.extra_box)
         cond_layout.addStretch(1)
         cond_scroll = QScrollArea()
         cond_scroll.setWidgetResizable(True)
@@ -266,29 +266,29 @@ class TriggerPanel(QWidget):
         # Ablaufleiste: wer startet/beendet diesen Trigger, wen startet/
         # beendet er? Klick springt dorthin.
         # Flow strip: who starts/stops this trigger, whom does it start/stop.
-        self.ablauf = QLabel("")
-        self.ablauf.setWordWrap(True)
-        self.ablauf.setTextFormat(Qt.RichText)
-        self.ablauf.setStyleSheet(
+        self.flow_list = QLabel("")
+        self.flow_list.setWordWrap(True)
+        self.flow_list.setTextFormat(Qt.RichText)
+        self.flow_list.setStyleSheet(
             "QLabel { background: #1e1e2e; border: 1px solid #313244; border-radius: 4px;"
             " padding: 4px 6px; color: #a6adc8; }")
-        self.ablauf.linkActivated.connect(self._ablauf_klick)
-        self.ablauf.hide()
-        d_lay.addWidget(self.ablauf)
-        act_kopf = QHBoxLayout()
-        act_kopf.addWidget(act_title)
-        act_kopf.addStretch(1)
-        for schl, zu in (("triggers.btn_blocks_collapse", True),
+        self.flow_list.linkActivated.connect(self._flow_click)
+        self.flow_list.hide()
+        d_lay.addWidget(self.flow_list)
+        act_head = QHBoxLayout()
+        act_head.addWidget(act_title)
+        act_head.addStretch(1)
+        for item_key, to in (("triggers.btn_blocks_collapse", True),
                          ("triggers.btn_blocks_expand", False)):
-            b = QPushButton(tr(schl))
+            b = QPushButton(tr(item_key))
             b.setFlat(True)
             b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(lambda _=False, z=zu: self.bloecke_setzen(z))
-            act_kopf.addWidget(b)
-        d_lay.addLayout(act_kopf)
+            b.clicked.connect(lambda _=False, z=to: self.blocks_set(z))
+            act_head.addWidget(b)
+        d_lay.addLayout(act_head)
         d_lay.addWidget(act_widget, 1)
 
-        self._listenteil = left
+        self._list_part = left
         splitter = QSplitter(Qt.Vertical)
         splitter.addWidget(left)
         splitter.addWidget(detail)
@@ -303,12 +303,12 @@ class TriggerPanel(QWidget):
 
     # --- Öffentliche API ---
 
-    def als_editor(self, an: bool) -> None:
+    def as_editor(self, on_: bool) -> None:
         """Im neuen Layout: nur das Formular zeigen, die Liste steht links in
         der Missionsgliederung. / Show the form only; the list lives in the
         mission outline."""
-        self._listenteil.setVisible(not an)
-        if an:
+        self._list_part.setVisible(not on_)
+        if on_:
             # Doppelklick auf einen Trigger: Name und Ausloeser gleich zeigen.
             self.cond_toggle.setChecked(True)
 
@@ -323,35 +323,35 @@ class TriggerPanel(QWidget):
     def refresh(self):
         self._refresh_list()
 
-    def _struktur_geaendert(self):
+    def _structure_changed(self):
         """Aktionen hinzugefuegt/verschoben/geloescht: Validierung, Overlays
         und Ablaufleiste nachziehen."""
         self._window._refresh_overview()
-        self.ablauf_auffrischen()
+        self.flow_refresh()
 
-    def _aktionen_neu_aufbauen(self):
+    def _actions_new_build(self):
         """Aktionsbaum neu aufbauen und die Scrollposition behalten."""
         bar = self.act_scroll.verticalScrollBar()
         pos = bar.value()
         self.refresh_actions()
         QTimer.singleShot(0, lambda: bar.setValue(pos))
 
-    def ablauf_auffrischen(self):
+    def flow_refresh(self):
         """Verweise von und zu diesem Trigger als Links anzeigen."""
         triggers = self._window.triggers
         if not (0 <= self._idx < len(triggers)):
-            self.ablauf.hide()
+            self.flow_list.hide()
             return
         t = triggers[self._idx]
 
-        def alle(aktionen):
-            for a in aktionen or []:
+        def all_items(act_list):
+            for a in act_list or []:
                 yield a
-                yield from alle(getattr(a, "then_actions", None))
-                yield from alle(getattr(a, "else_actions", None))
-                yield from alle(getattr(a, "easy_actions", None))
-                yield from alle(getattr(a, "normal_actions", None))
-                yield from alle(getattr(a, "hard_actions", None))
+                yield from all_items(getattr(a, "then_actions", None))
+                yield from all_items(getattr(a, "else_actions", None))
+                yield from all_items(getattr(a, "easy_actions", None))
+                yield from all_items(getattr(a, "normal_actions", None))
+                yield from all_items(getattr(a, "hard_actions", None))
 
         index = {}
         for i, x in enumerate(triggers):
@@ -363,32 +363,32 @@ class TriggerPanel(QWidget):
                 return f"<span style='color:#f38ba8'>{name} ?</span>"
             return f"<a style='color:#89b4fa' href='trigger:{i}'>{name}</a>"
 
-        gestartet_von = [x.name for x in triggers if x is not t and any(
-            a.kind == "createTrigger" and a.target == t.name for a in alle(x.actions))]
-        beendet_von = [x.name for x in triggers if x is not t and any(
-            a.kind == "stopTrigger" and a.target == t.name for a in alle(x.actions))]
-        startet = list(dict.fromkeys(a.target for a in alle(t.actions)
+        started_from = [x.name for x in triggers if x is not t and any(
+            a.kind == "createTrigger" and a.target == t.name for a in all_items(x.actions))]
+        finished_from = [x.name for x in triggers if x is not t and any(
+            a.kind == "stopTrigger" and a.target == t.name for a in all_items(x.actions))]
+        starts = list(dict.fromkeys(a.target for a in all_items(t.actions)
                                      if a.kind == "createTrigger" and a.target))
-        beendet = list(dict.fromkeys(a.target for a in alle(t.actions)
+        finished = list(dict.fromkeys(a.target for a in all_items(t.actions)
                                      if a.kind == "stopTrigger" and a.target))
-        zeilen = []
-        quelle = [tr("triggers.flow_at_start")] if t.enabled_at_start else []
-        quelle += [link(n) for n in gestartet_von]
-        zeilen.append(tr("triggers.flow_started_by") + " " +
-                      (", ".join(quelle) if quelle else
+        line_list = []
+        source_name = [tr("triggers.flow_at_start")] if t.enabled_at_start else []
+        source_name += [link(n) for n in started_from]
+        line_list.append(tr("triggers.flow_started_by") + " " +
+                      (", ".join(source_name) if source_name else
                        "<span style='color:#f9e2af'>" + tr("triggers.flow_never") + "</span>"))
-        if startet:
-            zeilen.append(tr("triggers.flow_starts") + " " + ", ".join(link(n) for n in startet))
-        if beendet:
-            zeilen.append(tr("triggers.flow_stops") + " " + ", ".join(link(n) for n in beendet))
-        if beendet_von:
-            zeilen.append(tr("triggers.flow_stopped_by") + " " + ", ".join(link(n) for n in beendet_von))
-        self.ablauf.setText("<br>".join(zeilen))
-        self.ablauf.show()
+        if starts:
+            line_list.append(tr("triggers.flow_starts") + " " + ", ".join(link(n) for n in starts))
+        if finished:
+            line_list.append(tr("triggers.flow_stops") + " " + ", ".join(link(n) for n in finished))
+        if finished_from:
+            line_list.append(tr("triggers.flow_stopped_by") + " " + ", ".join(link(n) for n in finished_from))
+        self.flow_list.setText("<br>".join(line_list))
+        self.flow_list.show()
 
-    def _ablauf_klick(self, href: str):
+    def _flow_click(self, href: str):
         if href.startswith("trigger:"):
-            self._window._zu_trigger_springen(int(href.split(":", 1)[1]))
+            self._window._to_trigger_jump(int(href.split(":", 1)[1]))
 
     def refresh_actions(self, expand_index: int = -1):
         if 0 <= self._idx < len(self._window.triggers):
@@ -468,10 +468,10 @@ class TriggerPanel(QWidget):
             "target_group_types": target_group_types,
             "all_groups": all_groups,
             "on_map_pick": self._on_action_map_pick,
-            "on_punkt_pick": self._punkt_pick,
+            "on_punkt_pick": self._point_pick,
             "on_area_preview": self._on_area_preview,
-            "on_struktur": self._struktur_geaendert,
-            "neu_aufbauen": self._aktionen_neu_aufbauen,
+            "on_struktur": self._structure_changed,
+            "neu_aufbauen": self._actions_new_build,
             "variables": w.variables,
             "diff_values": self._diff_values(),
         }
@@ -486,52 +486,52 @@ class TriggerPanel(QWidget):
         else:
             w.show_action_area_preview(action)
 
-    def _punkt_pick(self, ziel, feld: str = "point", danach=None, aktion=None):
+    def _point_pick(self, target_, field_: str = "point", after=None, act=None):
         """Position (x, y) bzw. Bereich (x, y, width, height) eines beliebigen
         Objekts auf der Karte setzen -- Trigger-Ausloeser, Eintrag der
         Positions-Liste oder Wenn-Bedingung. `danach` frischt die Anzeige auf.
 
         Pick x/y (or a rect) for any object on the map; `danach` refreshes."""
         idx = self._idx
-        oben = -1
-        if aktion is not None and 0 <= idx < len(self._window.triggers):
-            oben = next((i for i, x in enumerate(self._window.triggers[idx].actions)
-                         if x is aktion), -1)
+        top_ = -1
+        if act is not None and 0 <= idx < len(self._window.triggers):
+            top_ = next((i for i, x in enumerate(self._window.triggers[idx].actions)
+                         if x is act), -1)
 
-        def auffrischen():
-            if callable(danach):
-                danach()
+        def reload_view():
+            if callable(after):
+                after()
             elif 0 <= idx < len(self._window.triggers):
-                self.refresh_actions(expand_index=oben)
+                self.refresh_actions(expand_index=top_)
             self._window._refresh_overview()
 
         self.map_pick_requested.emit({
-            "kind": "cond_field", "field": feld, "cond": ziel, "danach": auffrischen,
+            "kind": "cond_field", "field": field_, "cond": target_, "danach": reload_view,
         })
 
-    def _pruefung_pick(self, pruefung):
+    def _check_pick(self, check):
         """Eintrag der Liste 'Einheiten an Positionen bereit' per Klick setzen."""
-        def neu():
+        def new_value():
             if self.unit_checks_widget is not None:
                 self.unit_checks_widget._rebuild()
-            self._marker_auffrischen()
-        self._punkt_pick(pruefung, "point", neu)
+            self._marker_refresh()
+        self._point_pick(check, "point", new_value)
 
-    def _ausloeser_pick(self):
+    def _trigger_pick(self):
         """Ausloeser 'Punkt erreicht'/'Rechteck'/'Flucht-Zone' auf der Karte setzen."""
         triggers = self._window.triggers
         if not (0 <= self._idx < len(triggers)):
             return
         self._store_current()
         t = triggers[self._idx]
-        felder = TRIGGER_CONDITIONS[self.cond.currentData()][1]
-        feld = "rect" if "width" in felder else "point"
+        field_list = TRIGGER_CONDITIONS[self.cond.currentData()][1]
+        field_ = "rect" if "width" in field_list else "point"
         i = self._idx
 
-        def neu_laden():
+        def new_load():
             if i == self._idx and 0 <= i < len(self._window.triggers):
                 self._load(i)
-        self._punkt_pick(t, feld, neu_laden)
+        self._point_pick(t, field_, new_load)
 
     def _on_action_map_pick(self, action, field: str):
         triggers = self._window.triggers
@@ -573,8 +573,8 @@ class TriggerPanel(QWidget):
             # Aktionsliste leeren -- der Hinweis oben erklaert den Zustand.
             # Clear the action list -- the hint above explains the state.
             self.act_scroll.setWidget(QWidget())
-            if hasattr(self._window, "trigger_marker_weg"):
-                self._window.trigger_marker_weg()
+            if hasattr(self._window, "trigger_marker_path"):
+                self._window.trigger_marker_path()
         self._update_cond_header()
 
     def _toggle_condition(self, on):
@@ -655,11 +655,11 @@ class TriggerPanel(QWidget):
         if item:
             self.tlist.setCurrentItem(item)
 
-    def _zusatz_laden(self, t):
+    def _extra_load(self, t):
         from ..dialogs.action_cards import ConditionListWidget
-        if self.zusatz_widget is not None:
-            self.zusatz_layout.removeWidget(self.zusatz_widget)
-            self.zusatz_widget.deleteLater()
+        if self.extra_widget is not None:
+            self.extra_layout.removeWidget(self.extra_widget)
+            self.extra_widget.deleteLater()
         panel = self
 
         class _Adapter:
@@ -673,58 +673,58 @@ class TriggerPanel(QWidget):
                 return t.extra_logic
 
             @condition_logic.setter
-            def condition_logic(self, wert):
-                t.extra_logic = wert
+            def condition_logic(self, value_):
+                t.extra_logic = value_
                 panel._window._refresh_overview()
 
-        class _Liste(ConditionListWidget):
+        class _List(ConditionListWidget):
             def rebuild(self):
                 super().rebuild()
-                if getattr(self, "_fertig", False):
+                if getattr(self, "_done", False):
                     panel._window._refresh_overview()
                     panel._update_cond_header()
 
-        w = _Liste(_Adapter(), ctx=self._action_ctx(), button_color=None)
-        w._fertig = True
+        w = _List(_Adapter(), ctx=self._action_ctx(), button_color=None)
+        w._done = True
         # Verknuepfung erst ab zwei Bedingungen, hier in eigener Zeile.
-        zeile = QHBoxLayout()
-        zeile.addWidget(w.logic)
-        zeile.addStretch(1)
-        halter = QWidget()
-        hl = QVBoxLayout(halter)
+        line = QHBoxLayout()
+        line.addWidget(w.logic)
+        line.addStretch(1)
+        holder = QWidget()
+        hl = QVBoxLayout(holder)
         hl.setContentsMargins(0, 0, 0, 0)
-        hl.addLayout(zeile)
+        hl.addLayout(line)
         hl.addWidget(w)
-        self.zusatz_widget = halter
-        self.zusatz_layout.addWidget(halter)
+        self.extra_widget = holder
+        self.extra_layout.addWidget(holder)
 
-    def bloecke_setzen(self, zu: bool):
+    def blocks_set(self, to: bool):
         from ..dialogs.action_cards import ActionCard
         w = self.act_scroll.widget()
         if w is None:
             return
-        for karte in w.findChildren(ActionCard):
-            karte.setze_block(zu)
-            if zu:
-                karte.collapse()
+        for map_ in w.findChildren(ActionCard):
+            map_.set_block(to)
+            if to:
+                map_.collapse()
 
-    def umbenennen_nachziehen(self):
+    def rename_follow_up(self):
         """Neuer Triggername -> createTrigger-Aktionen mitziehen (nach der
         Eingabe, nicht je Tastendruck). / Follow a rename in createTrigger."""
         triggers = self._window.triggers
         if not (0 <= self._idx < len(triggers)):
             return
-        alt = getattr(self, "_name_alt", "")
-        neu = triggers[self._idx].name
-        if not alt or alt == neu:
+        old_value = getattr(self, "_name_old", "")
+        new_value = triggers[self._idx].name
+        if not old_value or old_value == new_value:
             return
-        andere = [t.name for j, t in enumerate(triggers) if j != self._idx]
-        if alt not in andere and neu not in andere:
-            self._window._trigger_umbenennen(alt, neu)
-        self._name_alt = neu
+        other = [t.name for j, t in enumerate(triggers) if j != self._idx]
+        if old_value not in other and new_value not in other:
+            self._window._trigger_rename(old_value, new_value)
+        self._name_old = new_value
 
     def _on_item_changed(self, current, previous):
-        self.umbenennen_nachziehen()
+        self.rename_follow_up()
         if current is None:
             self._idx = -1
             self._set_form_enabled(False)
@@ -770,7 +770,7 @@ class TriggerPanel(QWidget):
     def _load(self, i):
         triggers = self._window.triggers
         t = triggers[i]
-        self._name_alt = t.name
+        self._name_old = t.name
         self._loading = True
         dv = self._diff_values()
         if dv:
@@ -836,19 +836,19 @@ class TriggerPanel(QWidget):
             self.unit_checks_layout.removeWidget(self.unit_checks_widget)
             self.unit_checks_widget.deleteLater()
             self.unit_checks_widget = None
-        self.unit_checks_widget = UnitChecksWidget(t.unit_checks, on_pick=self._pruefung_pick,
-                                                  on_change=self._marker_auffrischen)
+        self.unit_checks_widget = UnitChecksWidget(t.unit_checks, on_pick=self._check_pick,
+                                                  on_change=self._marker_refresh)
         self.unit_checks_layout.addWidget(self.unit_checks_widget)
-        fi = self.farbe.findData(getattr(t, "color", "") or "")
-        self.farbe.setCurrentIndex(max(0, fi))
-        self._zusatz_laden(t)
+        fi = self.color_.findData(getattr(t, "color", "") or "")
+        self.color_.setCurrentIndex(max(0, fi))
+        self._extra_load(t)
         self._loading = False
         self._update_cond_fields()
         self._update_cond_header()
         self._window.clear_action_area_preview()
         self.act_scroll.setWidget(ActionListWidget(t.actions, self._action_ctx()))
-        self.ablauf_auffrischen()
-        self._marker_auffrischen()
+        self.flow_refresh()
+        self._marker_refresh()
 
     def _store_current(self):
         triggers = self._window.triggers
@@ -857,7 +857,7 @@ class TriggerPanel(QWidget):
         t = triggers[self._idx]
         t.name = self.name.text() or f"Trigger{self._idx + 1}"
         t.folder = self.folder.text().strip()
-        t.color = self.farbe.currentData() or ""
+        t.color = self.color_.currentData() or ""
         t.comment = self.comment.text().strip()
         t.enabled_at_start = self.at_start.isChecked()
         t.one_shot = self.one_shot.isChecked()
@@ -885,26 +885,26 @@ class TriggerPanel(QWidget):
             item.setText(0, trigger_summary(t))
         self._update_cond_header()
         self._window._refresh_overview()
-        self._marker_auffrischen()
+        self._marker_refresh()
 
-    def _marker_auffrischen(self):
+    def _marker_refresh(self):
         """Punkt/Bereich des offenen Triggers auf der Karte zeigen."""
         w = self._window
-        if not hasattr(w, "trigger_marker_zeigen"):
+        if not hasattr(w, "trigger_marker_show"):
             return
         if self.isVisible() and 0 <= self._idx < len(w.triggers):
-            w.trigger_marker_zeigen(w.triggers[self._idx])
+            w.trigger_marker_show(w.triggers[self._idx])
         else:
-            w.trigger_marker_weg()
+            w.trigger_marker_path()
 
     def showEvent(self, ev):
         super().showEvent(ev)
-        self._marker_auffrischen()
+        self._marker_refresh()
 
     def hideEvent(self, ev):
         super().hideEvent(ev)
-        if hasattr(self._window, "trigger_marker_weg"):
-            self._window.trigger_marker_weg()
+        if hasattr(self._window, "trigger_marker_path"):
+            self._window.trigger_marker_path()
 
     def _update_cargo_options(self):
         """Ladung-Auswahl auf den gewaehlten Fahrzeugtyp zuschneiden (vehicleCargo/escape)."""

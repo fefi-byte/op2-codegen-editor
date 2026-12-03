@@ -183,7 +183,7 @@ class _ProjectMixin:
         if getattr(self, "map_edited", False) and self.map_name != self._custom_map_name():
             self.map_name = self._custom_map_name()
 
-    def _techtree_vorbereiten(self) -> Path | None:
+    def _techtree_prepare(self) -> Path | None:
         """Der Mission einen eigenen Forschungsbaum geben und die Quelle dafuer
         liefern. Steht noch ein Baum des Spiels drin (MULTITEK.TXT ...), bekommt
         die Mission einen eigenen Dateinamen; die Quelle ist dann das Original.
@@ -191,35 +191,35 @@ class _ProjectMixin:
 
         Give the mission its own tech tree file name and return the file to
         copy it from. Must run before build_mission()."""
-        quelle = self._techtree_file()
+        source_name = self._techtree_file()
         if (self.tech_tree or "MULTITEK.TXT").strip().lower() in mission_project.STOCK_TECHTREES:
             self.tech_tree = mission_project.project_techtree_name(self.mission_name)
-        elif quelle is None:
-            quelle = TECHS_DIR / "multitek.txt"      # eigener Name, Datei fehlt: Grundbaum
-        return quelle
+        elif source_name is None:
+            source_name = TECHS_DIR / "multitek.txt"      # eigener Name, Datei fehlt: Grundbaum
+        return source_name
 
-    def _techtree_nach_speichern(self, folder: Path) -> None:
+    def _techtree_after_save(self, folder: Path) -> None:
         """Den offenen Forschungsbaum in den Projektordner schreiben (geaendert
         oder noch auf eine andere Datei zeigend). Write the open tech tree into
         the project folder."""
-        seite = self._techtree_seite
-        if seite is None:
+        side = self._techtree_side
+        if side is None:
             return
-        ziel = Path(folder) / self.tech_tree
-        pfad = seite.tf.path
-        if seite.tf.changed() or pfad is None or Path(pfad).resolve() != ziel.resolve():
-            seite.write_to(ziel)
+        target_ = Path(folder) / self.tech_tree
+        file_path = side.tf.path
+        if side.tf.changed() or file_path is None or Path(file_path).resolve() != target_.resolve():
+            side.write_to(target_)
 
-    def techtree_projekt_speichern(self) -> bool:
+    def techtree_project_save(self) -> bool:
         """"Speichern" im Modus Tech Tree: das ganze Projekt speichern.
         Save from Tech Tree mode: saves the whole project."""
         self.save_project()
         return bool(self.mission_folder and Path(self.mission_folder).is_dir()
-                    and not (self._techtree_seite and self._techtree_seite.tf.changed()))
+                    and not (self._techtree_side and self._techtree_side.tf.changed()))
 
     def _mission_write_kwargs(self) -> dict:
         """Argumente fuer mission_project.write_mission_folder() (ohne LevelMain)."""
-        techtree_quelle = self._techtree_vorbereiten()
+        techtree_src = self._techtree_prepare()
         self._ensure_custom_map_name()
         map_source = None
         if self.map_name:
@@ -239,7 +239,7 @@ class _ProjectMixin:
             map_name=self.map_name,
             project_data=self._collect_project_data(),
             map_source=Path(map_source) if map_source else None,
-            techtree_source=techtree_quelle,
+            techtree_source=techtree_src,
             techtree_name=self.tech_tree,
             dll_basename=mission_project.default_dll_basename(self.dll_name),
             briefing=self.briefing,
@@ -254,7 +254,7 @@ class _ProjectMixin:
             kwargs = self._mission_write_kwargs()
             cpp = generate_levelmain(self.build_mission())
             mission_project.write_mission_folder(folder, level_main_cpp=cpp, **kwargs)
-            self._techtree_nach_speichern(folder)
+            self._techtree_after_save(folder)
             # Bearbeitete Karte NACH write_mission_folder schreiben -- dort
             # wuerde sonst die (nicht gefundene) Originalkarte kopiert.
             # Write the edited map AFTER write_mission_folder -- otherwise the
@@ -278,7 +278,7 @@ class _ProjectMixin:
 
     def save_project(self):
         """Speichert in den bekannten Mission-Ordner; sonst fragt nach einem neuen."""
-        self._editor_uebernehmen()
+        self._editor_adopt()
         if self.mission_folder and self.mission_folder.is_dir():
             self._save_to_folder(self.mission_folder)
             return
@@ -286,7 +286,7 @@ class _ProjectMixin:
 
     def save_project_as(self):
         """Fragt nach einem Mission-Namen und schreibt die Mission self-contained."""
-        self._editor_uebernehmen()
+        self._editor_adopt()
         from PySide6.QtWidgets import QInputDialog
         default_name = mission_project._slugify(self.mission_name)
         name, ok = QInputDialog.getText(
@@ -317,7 +317,7 @@ class _ProjectMixin:
                 return
         # Ungespeicherter Forschungsbaum gehoert zum bisherigen Projekt.
         # An unsaved tech tree belongs to the current project.
-        if self._techtree_seite is not None and not self._techtree_seite.ask_discard():
+        if self._techtree_side is not None and not self._techtree_side.ask_discard():
             return
         proj_path = mission_project.find_op2proj(Path(path))
         if proj_path is None:
@@ -339,8 +339,8 @@ class _ProjectMixin:
         # Jetzt gesammelt und am Ende gemeldet.
         # Entries that fail to load used to be skipped silently and were then
         # lost for good on the next save; now they are collected and reported.
-        self._editor_schliessen()
-        fehler: list[tuple[str, Exception]] = []
+        self._editor_close()
+        error: list[tuple[str, Exception]] = []
         self.mission_name = data.get("mission_name", "Editor Mission")
         self.mission_type = MissionType(data.get("mission_type", int(MissionType.Colony)))
         self.tech_tree = data.get("tech_tree", "MULTITEK.TXT")
@@ -355,7 +355,7 @@ class _ProjectMixin:
             try:
                 self.diff_setup = DifficultySetup(**data["difficulty"])
             except Exception as e:
-                fehler.append(("Schwierigkeit", e))
+                error.append(("Schwierigkeit", e))
                 self.diff_setup = DifficultySetup()
         if "variables" in data:
             self.variables = []
@@ -363,7 +363,7 @@ class _ProjectMixin:
                 try:
                     self.variables.append(VariableDef(**vd))
                 except Exception as e:
-                    fehler.append((f"Variable {vd.get('name', '?')}", e))
+                    error.append((f"Variable {vd.get('name', '?')}", e))
         self.node_positions.clear()
         self.node_positions.update(data.get("node_positions", {}))
         if "players" in data and data["players"]:
@@ -383,7 +383,7 @@ class _ProjectMixin:
                 try:
                     self.triggers.append(trigger_from_dict(td))
                 except Exception as e:
-                    fehler.append((f"Trigger {td.get('name', '?')}", e))
+                    error.append((f"Trigger {td.get('name', '?')}", e))
                     continue
         self.setWindowTitle(f"OP2MissionBuilder — {self.mission_name}")
         self.mapgen_params = data.get("mapgen") or None
@@ -400,7 +400,7 @@ class _ProjectMixin:
             try:
                 obj = PlacedObject.from_dict(od)
             except Exception as e:
-                fehler.append((f"Objekt {od.get('name') or od.get('kind', '?')}", e))
+                error.append((f"Objekt {od.get('name') or od.get('kind', '?')}", e))
                 continue
             if not obj.uid:
                 while True:
@@ -415,7 +415,7 @@ class _ProjectMixin:
             try:
                 self.building_groups.append(BuildingGroupSpec(**gd))
             except Exception as e:
-                fehler.append((f"BuildingGroup {gd.get('name', '?')}", e))
+                error.append((f"BuildingGroup {gd.get('name', '?')}", e))
                 continue
         self.reinforce_groups = []
         for gd in data.get("reinforce_groups", []):
@@ -427,21 +427,21 @@ class _ProjectMixin:
                 ]
                 self.reinforce_groups.append(ReinforceGroupSpec(targets=targets, **gd))
             except Exception as e:
-                fehler.append((f"ReinforceGroup {gd.get('name', '?')}", e))
+                error.append((f"ReinforceGroup {gd.get('name', '?')}", e))
                 continue
         self.fight_groups = []
         for gd in data.get("fight_groups", []):
             try:
                 self.fight_groups.append(FightGroupSpec(**gd))
             except Exception as e:
-                fehler.append((f"FightGroup {gd.get('name', '?')}", e))
+                error.append((f"FightGroup {gd.get('name', '?')}", e))
                 continue
         self.mining_groups = []
         for gd in data.get("mining_groups", []):
             try:
                 self.mining_groups.append(MiningGroupSpec(**gd))
             except Exception as e:
-                fehler.append((f"MiningGroup {gd.get('name', '?')}", e))
+                error.append((f"MiningGroup {gd.get('name', '?')}", e))
                 continue
         self._migrate_wave_fight_groups()
         self._migrate_start_mining_groups()
@@ -458,23 +458,23 @@ class _ProjectMixin:
         self.trigger_panel.load()
         self.groups_panel.load()
         self.conditions_panel.load()
-        if self._techtree_seite is not None:
-            baum = self._techtree_file()
-            if baum is not None:
-                self._techtree_seite.open_path(baum)
+        if self._techtree_side is not None:
+            tree_view = self._techtree_file()
+            if tree_view is not None:
+                self._techtree_side.open_path(tree_view)
         self._redraw_planned_actions()
         self._refresh_overview()
         self.statusBar().showMessage(
             tr("window.status_loaded", path=path, n=len(self.objects),
                g=len(self.building_groups) + len(self.reinforce_groups) + len(self.fight_groups)
                + len(self.mining_groups)))
-        if fehler:
-            for was, e in fehler:
+        if error:
+            for was, e in error:
                 print(f"Laden: {was} uebersprungen: {type(e).__name__}: {e}",
                       file=sys.stderr)
-            liste = "\n".join(f"- {was}: {e}" for was, e in fehler[:12])
-            if len(fehler) > 12:
-                liste += "\n- ..."
+            item_list = "\n".join(f"- {was}: {e}" for was, e in error[:12])
+            if len(error) > 12:
+                item_list += "\n- ..."
             QMessageBox.warning(self, tr("window.load_skipped_title"),
-                                tr("window.load_skipped_text", n=len(fehler),
-                                   liste=liste))
+                                tr("window.load_skipped_text", n=len(error),
+                                   item_list=item_list))

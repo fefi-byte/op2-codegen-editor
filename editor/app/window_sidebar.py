@@ -49,8 +49,8 @@ class _SidebarMixin:
         # Zwei Gruppen: was die Mission tut, und woraus die Karte besteht.
         # Two groups: what the mission does, and what the map is made of.
         self._sidebar_tabs = SidebarNav(columns=3)
-        self._sidebar_tabs.gruppe_anlegen("mission", tr("window.nav_mission"))
-        self._sidebar_tabs.gruppe_anlegen("karte", tr("window.nav_karte"))
+        self._sidebar_tabs.group_create("mission", tr("window.nav_mission"))
+        self._sidebar_tabs.group_create("karte", tr("window.nav_karte"))
         self._sidebar_tabs.addTab(place_widget, tr("window.tab_place"), "mission")
         self._sidebar_tabs.addTab(self.trigger_panel, tr("window.tab_triggers"), "mission")
         self._sidebar_tabs.addTab(self.groups_panel, tr("window.tab_groups"), "mission")
@@ -64,7 +64,7 @@ class _SidebarMixin:
         # wants to see what they are creating.
         self._sidebar_tabs.currentChanged.connect(self._on_sidebar_tab_changed)
 
-        self._baue_linke_seite(dock)
+        self._build_left_side(dock)
         self.addDockWidget(Qt.LeftDockWidgetArea, dock)
         self.resizeDocks([dock], [460], Qt.Horizontal)
         self._fill_list(self.cat_combo.currentData())
@@ -114,11 +114,11 @@ class _SidebarMixin:
         lay.addWidget(self.player_row)
 
         self.unit_name_row = QWidget()
-        nr = QFormLayout(self.unit_name_row)
-        nr.setContentsMargins(0, 0, 0, 0)
+        no = QFormLayout(self.unit_name_row)
+        no.setContentsMargins(0, 0, 0, 0)
         self.unit_name_edit = QLineEdit()
         self.unit_name_edit.setPlaceholderText(tr("window.unit_name_placeholder"))
-        nr.addRow(tr("window.lbl_unit_name"), self.unit_name_edit)
+        no.addRow(tr("window.lbl_unit_name"), self.unit_name_edit)
         lay.addWidget(self.unit_name_row)
 
         # Cargo-Truck-Parameter / Cargo truck parameters
@@ -174,20 +174,20 @@ class _SidebarMixin:
 
         # Blickrichtung (Fahrzeuge) -- 8 Richtungen wie UnitDirection im Spiel.
         # Facing (vehicles) -- 8 directions like the game's UnitDirection.
-        self.richtung_row = QWidget()
-        rr = QFormLayout(self.richtung_row)
+        self.direction_row = QWidget()
+        rr = QFormLayout(self.direction_row)
         rr.setContentsMargins(0, 0, 0, 0)
-        self.richtung_combo = richtung_combo()
-        self.richtung_combo.setCurrentIndex(1)            # Suedost
-        self.richtung_combo.setToolTip(tr("window.tip_direction"))
-        self.richtung_combo.currentIndexChanged.connect(self._richtung_geaendert)
-        self.weapon_combo.currentIndexChanged.connect(self._richtung_geaendert)
-        rr.addRow(tr("window.lbl_direction"), self.richtung_combo)
-        lay.addWidget(self.richtung_row)
-        for taste, schritt in (("R", 1), ("Shift+R", -1)):
-            k = QShortcut(QKeySequence(taste), self.view)
+        self.direction_combo = direction_combo()
+        self.direction_combo.setCurrentIndex(1)            # Suedost
+        self.direction_combo.setToolTip(tr("window.tip_direction"))
+        self.direction_combo.currentIndexChanged.connect(self._direction_changed)
+        self.weapon_combo.currentIndexChanged.connect(self._direction_changed)
+        rr.addRow(tr("window.lbl_direction"), self.direction_combo)
+        lay.addWidget(self.direction_row)
+        for key, step in (("R", 1), ("Shift+R", -1)):
+            k = QShortcut(QKeySequence(key), self.view)
             k.setContext(Qt.WidgetWithChildrenShortcut)
-            k.activated.connect(lambda s=schritt: self._richtung_drehen(s))
+            k.activated.connect(lambda s=step: self._direction_rotate(s))
 
         lay.addWidget(QLabel(tr("window.sidebar_hint")))
         return panel
@@ -262,7 +262,7 @@ class _SidebarMixin:
         self.kit_row.setVisible(mid == "mapConVec")
         self.beacon_row.setVisible(mid == "mapMiningBeacon")
         self.weapon_row.setVisible(mid in WEAPON_UNITS)
-        self.richtung_row.setVisible(kind == "vehicle")
+        self.direction_row.setVisible(kind == "vehicle")
 
     def _update_cargo_amount_visibility(self):
         """Menge-Feld nur bei quantifizierter Ladung zeigen (nicht bei Spaceport/Schrott-Teilen)."""

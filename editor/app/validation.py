@@ -36,27 +36,27 @@ def validate_mission(w) -> list[tuple[str, str, tuple | None]]:
     findings += _check_campaign(w)
     findings += _check_custom_actions(w)
     findings += _check_text_vars(w)
-    findings += _check_trigger_ablauf(w)
-    findings += _check_schwierigkeit(w)
+    findings += _check_trigger_flow(w)
+    findings += _check_difficulty(w)
     return findings
 
 
-def _check_schwierigkeit(w):
+def _check_difficulty(w):
     """Bloecke 'Nach Schwierigkeitsgrad': ganz leer -> Warnung (tut nichts),
     nur ein Zweig gefuellt -> Hinweis (die anderen Grade bekommen nichts).
     By-difficulty blocks: empty -> warning, only one branch -> info."""
     out = []
-    namen = (("easy_actions", "leicht"), ("normal_actions", "normal"), ("hard_actions", "schwer"))
+    name_list = (("easy_actions", "leicht"), ("normal_actions", "normal"), ("hard_actions", "schwer"))
 
     def walk(actions, ti, tname):
         for a in (actions or []):
             if getattr(a, "kind", "") == "byDifficulty":
-                voll = [k for f, k in namen if getattr(a, f, None)]
-                if not voll:
+                full = [k for f, k in name_list if getattr(a, f, None)]
+                if not full:
                     out.append(("warning", tr("validation.diff_empty", t=tname), ("trigger", ti)))
-                elif len(voll) == 1:
+                elif len(full) == 1:
                     out.append(("info", tr("validation.diff_one_branch", t=tname,
-                                           grad=tr(f"validation.diff_{voll[0]}")),
+                                           grad=tr(f"validation.diff_{full[0]}")),
                                 ("trigger", ti)))
             for f in SUB_ACTION_LISTS:
                 walk(getattr(a, f, None), ti, tname)
@@ -735,45 +735,45 @@ def _check_text_vars(w):
     return out
 
 
-def _check_trigger_ablauf(w):
+def _check_trigger_flow(w):
     """Ablauf-Pruefungen: Gruppe ohne Einheiten als Ausloeser, gleichzeitige
     Zeit-Trigger auf dieselbe Gruppe, Trigger beendet sich nur selbst.
     Flow checks: group without units as a trigger condition, simultaneous
     time triggers commanding the same group."""
     out = []
-    gruppen = {g.name: g for g in (list(w.building_groups) + list(w.reinforce_groups)
+    groups = {g.name: g for g in (list(w.building_groups) + list(w.reinforce_groups)
                                    + list(w.fight_groups) + list(w.mining_groups))}
     # Gruppen, die zur Laufzeit gefuellt werden (Welle, Zuweisen, Nachschub).
     # Groups filled at runtime (wave, assign, reinforcement).
-    gefuellt = set()
+    filled = set()
     for t in w.triggers:
         for a in _walk_actions(t.actions):
             if a.kind in ("sendAttackWave", "assignToGroup", "setTargCount") and a.group_name:
-                gefuellt.add(a.group_name)
+                filled.add(a.group_name)
     for g in w.reinforce_groups:
-        for ziel in getattr(g, "targets", None) or []:
-            gefuellt.add(getattr(ziel, "group_name", ""))
+        for target_ in getattr(g, "targets", None) or []:
+            filled.add(getattr(target_, "group_name", ""))
 
-    def leer(name):
-        g = gruppen.get(name)
-        return g is not None and not (getattr(g, "unit_ids", None) or []) and name not in gefuellt
+    def empty_(name):
+        g = groups.get(name)
+        return g is not None and not (getattr(g, "unit_ids", None) or []) and name not in filled
 
     for ti, t in enumerate(w.triggers):
-        if t.condition in ("attacked", "damaged") and t.group_name and leer(t.group_name):
+        if t.condition in ("attacked", "damaged") and t.group_name and empty_(t.group_name):
             out.append(("warning", tr("validation.trigger_group_empty", name=t.name,
                                        group=t.group_name), ("trigger", ti)))
     for c in list(w.victories) + list(w.defeats):
         if getattr(c, "kind", "") in ("attacked", "damaged") and getattr(c, "group_name", "") \
-                and leer(c.group_name):
+                and empty_(c.group_name):
             out.append(("warning", tr("validation.condition_group_empty", group=c.group_name),
                         ("conditions", None)))
 
     # Zeit-Trigger zur selben Mark, die dieselbe Gruppe befehligen.
     # Time triggers at the same mark commanding the same group.
-    def befehligt(t):
+    def commanded(t):
         return {a.group_name for a in _walk_actions(t.actions)
                 if a.kind in ("sendAttackWave", "fightGroupCmd") and a.group_name}
-    gesehen = {}
+    seen = {}
     for ti, t in enumerate(w.triggers):
         if t.condition != "time" or not t.enabled_at_start:
             continue
@@ -781,11 +781,11 @@ def _check_trigger_ablauf(w):
             m = int(t.marks)
         except (TypeError, ValueError):
             continue
-        for g in befehligt(t):
-            schl = (m, g)
-            if schl in gesehen:
-                out.append(("warning", tr("validation.time_collision", a=gesehen[schl], b=t.name,
+        for g in commanded(t):
+            item_key = (m, g)
+            if item_key in seen:
+                out.append(("warning", tr("validation.time_collision", a=seen[item_key], b=t.name,
                                            m=m, group=g), ("trigger", ti)))
             else:
-                gesehen[schl] = t.name
+                seen[item_key] = t.name
     return out

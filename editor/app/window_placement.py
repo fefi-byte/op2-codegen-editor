@@ -20,13 +20,13 @@ class _PlacementMixin:
         if len(self._undo_stack) > 200:
             self._undo_stack.pop(0)
         self._redo_stack.clear()
-        self._verlauf_auffrischen()
+        self._history_refresh()
 
     def _clear_undo(self):
         if hasattr(self, "_undo_stack"):
             self._undo_stack.clear()
             self._redo_stack.clear()
-            self._verlauf_auffrischen()
+            self._history_refresh()
 
     def undo(self):
         if not self._undo_stack:
@@ -35,8 +35,8 @@ class _PlacementMixin:
         op, obj = self._undo_stack.pop()
         self._apply_inverse(op, obj)
         self._redo_stack.append((op, obj))
-        self.klippen_anker_auffrischen()
-        self._verlauf_auffrischen()
+        self.cliffs_anchor_refresh()
+        self._history_refresh()
 
     def redo(self):
         if not self._redo_stack:
@@ -45,7 +45,7 @@ class _PlacementMixin:
         op, obj = self._redo_stack.pop()
         self._apply_forward(op, obj)
         self._undo_stack.append((op, obj))
-        self._verlauf_auffrischen()
+        self._history_refresh()
 
     def _apply_inverse(self, op: str, obj):
         if op == "terrain":
@@ -53,7 +53,7 @@ class _PlacementMixin:
             self.statusBar().showMessage(tr("terrain.status_undo", n=len(obj.changes)))
             return
         if op == "bereich":
-            self._bereich_anwenden(obj, rueck=True)
+            self._area_apply(obj, back=True)
             self._refresh_overview()
             return
         if op == "place":
@@ -70,7 +70,7 @@ class _PlacementMixin:
             self.statusBar().showMessage(tr("terrain.status_redo", n=len(obj.changes)))
             return
         if op == "bereich":
-            self._bereich_anwenden(obj, rueck=False)
+            self._area_apply(obj, back=False)
         elif op == "place":
             self._restore_object_silent(obj)
         else:
@@ -82,26 +82,26 @@ class _PlacementMixin:
             for item in obj.items:
                 self.scene.removeItem(item)
             self.objects.remove(obj)
-            if self._auswahl and self._auswahl[0] == "object":
-                self._auswahl = None
+            if self._selection and self._selection[0] == "object":
+                self._selection = None
 
     def _restore_object_silent(self, obj: PlacedObject):
         if obj not in self.objects:
             self._draw(obj)
             self.objects.append(obj)
 
-    def _richtung_drehen(self, schritt: int = 1):
+    def _direction_rotate(self, step: int = 1):
         """R / Umschalt+R: Blickrichtung des naechsten Fahrzeugs drehen.
         R / Shift+R: turn the facing of the next vehicle."""
-        if self.richtung_row.isHidden():
+        if self.direction_row.isHidden():
             return
-        c = self.richtung_combo
-        c.setCurrentIndex((c.currentIndex() + schritt) % c.count())
+        c = self.direction_combo
+        c.setCurrentIndex((c.currentIndex() + step) % c.count())
 
-    def _richtung_geaendert(self, *_):
-        kachel = getattr(self, "_hover_kachel", None)
-        if self._placement_active and kachel is not None:
-            self._draw_placement_preview(*kachel)
+    def _direction_changed(self, *_):
+        tile = getattr(self, "_hover_tile", None)
+        if self._placement_active and tile is not None:
+            self._draw_placement_preview(*tile)
 
     def _clear_placement_preview(self):
         for item in self._placement_preview_items:
@@ -133,20 +133,20 @@ class _PlacementMixin:
         rect.setZValue(1050)
         self.scene.addItem(rect)
         if kind in ("structure", "vehicle"):
-            waffe = self.weapon_combo.currentData() if self.weapon_row.isVisible() else None
-            richtung = self.richtung_combo.currentData() if kind == "vehicle" else None
-            geist = self._sprite_item(_map_id, self.player_spin.value(), tx, ty, alpha=0.75,
-                                      waffe=waffe, fw=footprint_w, fh=footprint_h,
-                                      richtung=richtung)
-            if geist is not None:
-                geist.setZValue(1049)
+            weapon = self.weapon_combo.currentData() if self.weapon_row.isVisible() else None
+            direction = self.direction_combo.currentData() if kind == "vehicle" else None
+            ghost = self._sprite_item(_map_id, self.player_spin.value(), tx, ty, alpha=0.75,
+                                      weapon=weapon, fw=footprint_w, fh=footprint_h,
+                                      direction=direction)
+            if ghost is not None:
+                ghost.setZValue(1049)
                 rect.setBrush(Qt.NoBrush)
-                self._placement_preview_items.append(geist)
+                self._placement_preview_items.append(ghost)
             if kind == "structure":
-                platz = self._planier_item(_map_id, tx, ty, footprint_w, footprint_h, alpha=0.8)
-                if platz is not None:
-                    platz.setZValue(1048)
-                    self._placement_preview_items.append(platz)
+                place = self._level_item(_map_id, tx, ty, footprint_w, footprint_h, alpha=0.8)
+                if place is not None:
+                    place.setZValue(1048)
+                    self._placement_preview_items.append(place)
         label = QGraphicsSimpleTextItem(display.split()[0][:10])
         label.setBrush(QBrush(Qt.white))
         label.setPos(x0 + 2, y0 + 1)
@@ -160,7 +160,7 @@ class _PlacementMixin:
         self._placement_preview_items = [rect, label]
 
     def _on_tile_hover(self, tx, ty):
-        self._hover_kachel = (tx, ty)
+        self._hover_tile = (tx, ty)
         self.coord_label.setText(f"Tile: {tx}, {ty}")
         if self._terrain_active:
             self._update_terrain_preview(tx, ty)
@@ -200,24 +200,24 @@ class _PlacementMixin:
 
     def _sprites(self):
         """Spielgrafik (lazy). None, wenn op2_art.prt/OP2_ART.BMP fehlen."""
-        if getattr(self, "_sprite_satz", None) is None:
-            from .sprites import SpriteSatz
-            self._sprite_satz = SpriteSatz(OP2_DIR)
-        return self._sprite_satz if self._sprite_satz.verfuegbar else None
+        if getattr(self, "_sprite_set", None) is None:
+            from .sprites import SpriteSet
+            self._sprite_set = SpriteSet(OP2_DIR)
+        return self._sprite_set if self._sprite_set.is_available else None
 
-    def _ist_plymouth(self, spieler: int) -> bool:
-        if 0 <= spieler < len(self.players):
-            return self.players[spieler].colony == Colony.Plymouth
+    def _is_plymouth(self, player_: int) -> bool:
+        if 0 <= player_ < len(self.players):
+            return self.players[player_].colony == Colony.Plymouth
         return False
 
-    def _sprite_item(self, map_id, spieler, tx, ty, alpha=1.0, waffe=None, fw=1, fh=1,
-                     richtung=None):
+    def _sprite_item(self, map_id, player_, tx, ty, alpha=1.0, weapon=None, fw=1, fh=1,
+                     direction=None):
         """QGraphicsPixmapItem mit der echten Grafik -- Eden oder Plymouth je
         nach Kolonie des Spielers, in seiner Spielerfarbe. None ohne Grafik."""
-        satz = self._sprites()
-        if satz is None:
+        set_ = self._sprites()
+        if set_ is None:
             return None
-        b = satz.bild(map_id, self._ist_plymouth(spieler), spieler, waffe, richtung)
+        b = set_.img_(map_id, self._is_plymouth(player_), player_, weapon, direction)
         if b is None:
             return None
         pm, off = b
@@ -240,9 +240,9 @@ class _PlacementMixin:
 
     # Im Spiel haben ALLE Gebaeude planierten Untergrund -- auch Minen und
     # Magmaquelle. / In the game every building has bulldozed ground.
-    _OHNE_PLANIERUNG: set = set()
+    _WITHOUT_LEVELING: set = set()
 
-    def _planier_item(self, map_id, tx, ty, fw, fh, alpha=1.0):
+    def _level_item(self, map_id, tx, ty, fw, fh, alpha=1.0):
         """Planierte Flaeche um ein Gebaeude -- nur als Bild auf der Karte,
         die Karte selbst bleibt unveraendert (das Spiel planiert beim Bau).
 
@@ -250,48 +250,48 @@ class _PlacementMixin:
         Kachel die planierte Variante des Untergrunds (TerrainType der Karte,
         acht Varianten, je Position fest gewaehlt).
         Bulldozed area around a building -- drawn only, the map stays as is."""
-        if self.map is None or map_id in self._OHNE_PLANIERUNG:
+        if self.map is None or map_id in self._WITHOUT_LEVELING:
             return None
         import struct as _st
-        typen = []
+        types = []
         for tt in self.map.terrain_types:
             a, b, doz = _st.unpack_from("<3H", tt, 0)
             if doz:
-                typen.append((a, b, doz))
-        if not typen:
+                types.append((a, b, doz))
+        if not types:
             return None
         x0, y0 = tx - fw // 2 - 1, ty - fh // 2 - 1
         bw, bh = fw + 2, fh + 2
-        bild = QPixmap(bw * SCENE_TILE, bh * SCENE_TILE)
-        bild.fill(Qt.transparent)
-        p = QPainter(bild)
-        gemalt = False
+        img_ = QPixmap(bw * SCENE_TILE, bh * SCENE_TILE)
+        img_.fill(Qt.transparent)
+        p = QPainter(img_)
+        painted = False
         for dy in range(bh):
             for dx in range(bw):
                 x, y = x0 + dx, y0 + dy
                 if not (0 <= x < self.map.width and 0 <= y < self.map.height):
                     continue
                 idx = self.map.tile_mapping_index(x, y)
-                for a, b, doz in typen:
+                for a, b, doz in types:
                     if a <= idx <= b:
                         # Feste "zufaellige" Variante je Kachel (0..7).
                         var = (x * 7 + y * 13 + (x * y) % 5) % 8
                         pm = self._tile_pixmap(doz + var)
                         if pm is not None:
                             p.drawPixmap(dx * SCENE_TILE, dy * SCENE_TILE, pm)
-                            gemalt = True
+                            painted = True
                         break
         p.end()
-        if not gemalt:
+        if not painted:
             return None
-        it = QGraphicsPixmapItem(bild)
+        it = QGraphicsPixmapItem(img_)
         it.setPos(x0 * SCENE_TILE, y0 * SCENE_TILE)
         it.setZValue(1)                      # ueber der Karte, unter allem anderen
         it.setOpacity(alpha)
         self.scene.addItem(it)
         return it
 
-    def _objekte_neu_zeichnen(self):
+    def _objects_new_draw(self):
         """Alle Objekte neu zeichnen -- z.B. wenn ein Spieler die Kolonie
         (Eden/Plymouth) wechselt."""
         for o in self.objects:
@@ -320,67 +320,67 @@ class _PlacementMixin:
         try:
             dlg = ObjectEditDialog(self, obj, len(self.players))
             if dlg.exec() == QDialog.Accepted:
-                alt = obj.unit_name
+                old_value = obj.unit_name
                 dlg.apply_to(obj)
                 self._redraw_object(obj)
-                self._einheit_umbenannt(obj, alt)
+                self._unit_renamed(obj, old_value)
                 label = obj.unit_name or obj.display
                 self.statusBar().showMessage(tr("window.status_updated", label=label))
         finally:
             self._object_dialog_open = False
 
-    def _einheit_umbenannt(self, obj, alt):
+    def _unit_renamed(self, obj, old_value):
         """Neuer Einheitenname -> Verweise (unitCmd, Bedingungen, Mine/Smelter
         der Mining-Gruppen) mitziehen, sofern der alte Name eindeutig war.
         Follow a unit rename in unit_ref/target_unit/mine_ref/smelter_ref."""
-        neu = obj.unit_name
-        felder = ("unit_ref", "target_unit", "mine_ref", "smelter_ref")
-        if not alt or alt == neu:
+        new_value = obj.unit_name
+        field_list = ("unit_ref", "target_unit", "mine_ref", "smelter_ref")
+        if not old_value or old_value == new_value:
             return
-        if any(o is not obj and o.unit_name == alt for o in self.objects):
+        if any(o is not obj and o.unit_name == old_value for o in self.objects):
             return              # alter Name weiter vergeben -> Verweise stimmen
-        if not neu:
+        if not new_value:
             # Name geloescht: haengen noch Verweise daran, fragen statt sie
             # ins Leere zeigen zu lassen. alt -> alt zaehlt nur.
             # Name cleared: if references remain, ask instead of leaving them
             # dangling. Renaming alt -> alt only counts them.
-            n = self._verweise_umbenennen(felder, alt, alt)
+            n = self._refs_rename(field_list, old_value, old_value)
             if not n:
                 return
-            if self._name_loeschen_fragen(alt, n):
-                self._verweise_umbenennen(felder, alt, "")
-                self.statusBar().showMessage(tr("window.status_unit_refs_cleared", alt=alt, n=n))
+            if self._name_delete_ask(old_value, n):
+                self._refs_rename(field_list, old_value, "")
+                self.statusBar().showMessage(tr("window.status_unit_refs_cleared", old_value=old_value, n=n))
             else:
-                obj.unit_name = alt
+                obj.unit_name = old_value
                 self._redraw_object(obj)
-                self.statusBar().showMessage(tr("window.status_unit_name_kept", alt=alt))
+                self.statusBar().showMessage(tr("window.status_unit_name_kept", old_value=old_value))
                 return
             self.trigger_panel.refresh_actions()
             self.conditions_panel.load()
             self.groups_panel.load()
             self._refresh_overview()
             return
-        if any(o is not obj and o.unit_name == neu for o in self.objects):
+        if any(o is not obj and o.unit_name == new_value for o in self.objects):
             return
-        n = self._verweise_umbenennen(felder, alt, neu)
+        n = self._refs_rename(field_list, old_value, new_value)
         if n:
             self.trigger_panel.refresh_actions()
             self.conditions_panel.load()
             self.groups_panel.load()
             self._refresh_overview()
-            self.statusBar().showMessage(tr("outline.status_renamed_unit", alt=alt, neu=neu, n=n))
+            self.statusBar().showMessage(tr("outline.status_renamed_unit", old_value=old_value, new_value=new_value, n=n))
 
-    def _name_loeschen_fragen(self, alt, n) -> bool:
+    def _name_delete_ask(self, old_value, n) -> bool:
         """True = Verweise leeren, False = Namen behalten."""
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Question)
         box.setWindowTitle(tr("window.unit_name_cleared_title"))
-        box.setText(tr("window.unit_name_cleared_text", alt=alt, n=n))
-        behalten = box.addButton(tr("window.unit_name_keep"), QMessageBox.RejectRole)
+        box.setText(tr("window.unit_name_cleared_text", old_value=old_value, n=n))
+        keep = box.addButton(tr("window.unit_name_keep"), QMessageBox.RejectRole)
         box.addButton(tr("window.unit_refs_clear"), QMessageBox.DestructiveRole)
-        box.setDefaultButton(behalten)
+        box.setDefaultButton(keep)
         box.exec()
-        return box.clickedButton() is not behalten
+        return box.clickedButton() is not keep
 
     def on_place(self, tx, ty):
         if self._action_pick and self._action_pick.get("kind") == "lava_paint":
@@ -415,11 +415,11 @@ class _PlacementMixin:
                     # landeten nur X/Y in der Eingabezeile, und das "+" dazu
                     # lag im schmalen Seitenbereich ausserhalb des Sichtfelds.
                     # The click adds the unit to the list right away.
-                    liste = list(getattr(action, "unit_list", None) or [])
-                    liste.append({"unit_type": action.unit_type or "mapLynx",
+                    item_list = list(getattr(action, "unit_list", None) or [])
+                    item_list.append({"unit_type": action.unit_type or "mapLynx",
                                   "weapon_type": getattr(action, "weapon_type", "") or "mapNone",
                                   "x": tx, "y": ty})
-                    action.unit_list = liste
+                    action.unit_list = item_list
             elif field == "secondary":
                 if (getattr(action, "kind", "") == "createDisaster"
                         and getattr(action, "disaster_type", "meteor") in {"storm", "vortex"}):
@@ -473,7 +473,7 @@ class _PlacementMixin:
         if self.map is None or not (0 <= tx < self.map.width and 0 <= ty < self.map.height):
             return
         if not self._placement_active:
-            self._karte_klick(tx, ty)
+            self._map_click(tx, ty)
             return
         sel = self._selected()
         if not sel:
@@ -499,7 +499,7 @@ class _PlacementMixin:
         if mid in WEAPON_UNITS:
             params["weapon"] = self.weapon_combo.currentData()
         if kind == "vehicle":
-            params["rotation"] = int(self.richtung_combo.currentData() or 0)
+            params["rotation"] = int(self.direction_combo.currentData() or 0)
         player = self.player_spin.value() if kind in ("structure", "vehicle") else 0
         unit_name = self.unit_name_edit.text().strip() if kind in ("structure", "vehicle") else ""
         obj = PlacedObject(kind, tx, ty, mid, fp, disp, player, params, self._new_object_uid(), unit_name)
@@ -549,8 +549,8 @@ class _PlacementMixin:
             # Objekt-Auswahl laeuft ueber den Index -- nach dem Entfernen
             # zeigte sie sonst auf das naechste Objekt.
             # Object selection is by index; it would now point at the next one.
-            if self._auswahl and self._auswahl[0] == "object":
-                self._auswahl = None
+            if self._selection and self._selection[0] == "object":
+                self._selection = None
             self._push_undo("remove", obj)
             self._refresh_overview()
             self.statusBar().showMessage(tr("window.status_removed", display=obj.display, n=len(self.objects)))
@@ -567,8 +567,8 @@ class _PlacementMixin:
         y0 = (obj.tile_y - fh // 2) * SCENE_TILE
         rect = QGraphicsRectItem(x0, y0, fw * SCENE_TILE, fh * SCENE_TILE)
         sprite = self._sprite_item(obj.map_id, obj.player, obj.tile_x, obj.tile_y,
-                                   waffe=(obj.params or {}).get("weapon"), fw=fw, fh=fh,
-                                   richtung=int((obj.params or {}).get("rotation", 0) or 0)
+                                   weapon=(obj.params or {}).get("weapon"), fw=fw, fh=fh,
+                                   direction=int((obj.params or {}).get("rotation", 0) or 0)
                                    if obj.kind == "vehicle" else None) \
             if obj.kind in ("structure", "vehicle") else None
         if sprite is not None:
@@ -598,24 +598,24 @@ class _PlacementMixin:
         # Weit herausgezoomt: Punkt in Spielerfarbe in fester Bildschirmgroesse,
         # damit Objekte nicht zu Kruemeln werden.
         # Zoomed far out: a constant-size dot in the player colour.
-        marke = QGraphicsEllipseItem(-5, -5, 10, 10)
-        marke.setFlag(QGraphicsItem.ItemIgnoresTransformations, True)
-        marke.setPos(obj.tile_x * SCENE_TILE + SCENE_TILE / 2,
+        mark = QGraphicsEllipseItem(-5, -5, 10, 10)
+        mark.setFlag(QGraphicsItem.ItemIgnoresTransformations, True)
+        mark.setPos(obj.tile_x * SCENE_TILE + SCENE_TILE / 2,
                      obj.tile_y * SCENE_TILE + SCENE_TILE / 2)
-        marke.setBrush(QBrush(color))
-        marke.setPen(QPen(QColor(17, 17, 27), 1.5))
-        marke.setZValue(1090)
-        marke.setData(0, "marke")
-        self.scene.addItem(marke)
-        obj.items = [rect, label, marke] + ([sprite] if sprite is not None else [])
+        mark.setBrush(QBrush(color))
+        mark.setPen(QPen(QColor(17, 17, 27), 1.5))
+        mark.setZValue(1090)
+        mark.setData(0, "marke")
+        self.scene.addItem(mark)
+        obj.items = [rect, label, mark] + ([sprite] if sprite is not None else [])
         if obj.kind == "structure":
-            planiert = self._planier_item(obj.map_id, obj.tile_x, obj.tile_y, fw, fh)
-            if planiert is not None:
-                obj.items.append(planiert)
-        an = self._objekte_sichtbar
+            leveled = self._level_item(obj.map_id, obj.tile_x, obj.tile_y, fw, fh)
+            if leveled is not None:
+                obj.items.append(leveled)
+        on_ = self._objects_visible
         for it in obj.items:
-            it.setVisible(an and it.isVisible())
-        marke.setVisible(an and self.view.tile_screen_px() < MapView.LABEL_MIN_TILE_PX)
+            it.setVisible(on_ and it.isVisible())
+        mark.setVisible(on_ and self.view.tile_screen_px() < MapView.LABEL_MIN_TILE_PX)
 
     # --- Beschriftungen auf der Karte / map labels ---------------------
 
@@ -634,15 +634,15 @@ class _PlacementMixin:
 
         Update the visibility of all map labels for the current zoom."""
         visible = self.view.tile_screen_px() >= MapView.LABEL_MIN_TILE_PX
-        an = self._objekte_sichtbar
+        on_ = self._objects_visible
         for obj in self.objects:
             for item in obj.items:
                 if isinstance(item, QGraphicsSimpleTextItem):
-                    item.setVisible(an and visible and item.data(1) != "ohne")
+                    item.setVisible(on_ and visible and item.data(1) != "ohne")
                 elif item.data(0) == "marke":
-                    item.setVisible(an and not visible)
+                    item.setVisible(on_ and not visible)
 
-    def clear_objects_fragen(self):
+    def clear_objects_ask(self):
         """Alle Objekte und Gruppen loeschen -- erst nach Rueckfrage."""
         n = len(self.objects)
         g = (len(self.building_groups) + len(self.reinforce_groups)
@@ -655,7 +655,7 @@ class _PlacementMixin:
         self.clear_objects()
 
     def clear_objects(self):
-        self._editor_schliessen()
+        self._editor_close()
         for obj in self.objects:
             for it in obj.items:
                 self.scene.removeItem(it)

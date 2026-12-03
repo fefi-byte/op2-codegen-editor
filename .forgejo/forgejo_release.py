@@ -26,18 +26,18 @@ import uuid
 from pathlib import Path
 
 
-def anfrage(methode, url, token, daten=None, kopf=None):
+def api_request(method_, url, token, data_=None, head_=None):
     k = {"Authorization": f"token {token}", "Accept": "application/json"}
-    if kopf:
-        k.update(kopf)
-    if isinstance(daten, (dict, list)):
-        daten = json.dumps(daten).encode()
+    if head_:
+        k.update(head_)
+    if isinstance(data_, (dict, list)):
+        data_ = json.dumps(data_).encode()
         k["Content-Type"] = "application/json"
-    req = urllib.request.Request(url, data=daten, method=methode, headers=k)
+    req = urllib.request.Request(url, data=data_, method=method_, headers=k)
     try:
         with urllib.request.urlopen(req, timeout=600) as r:
-            inhalt = r.read()
-            return r.status, (json.loads(inhalt) if inhalt else None)
+            content = r.read()
+            return r.status, (json.loads(content) if content else None)
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode(errors="replace")
 
@@ -57,49 +57,49 @@ def main():
     api = (f"{os.environ['GITHUB_SERVER_URL'].rstrip('/')}/api/v1/repos/"
            f"{os.environ['GITHUB_REPOSITORY']}")
     tag_q = urllib.parse.quote(a.tag, safe="")
-    text = Path(a.text_datei).read_text(encoding="utf-8") if a.text_datei else ""
+    text = Path(a.text_file).read_text(encoding="utf-8") if a.text_file else ""
 
-    status, rel = anfrage("GET", f"{api}/releases/tags/{tag_q}", token)
-    if status == 200 and a.ersetzen:
-        s, t = anfrage("DELETE", f"{api}/releases/{rel['id']}", token)
+    status, rel = api_request("GET", f"{api}/releases/tags/{tag_q}", token)
+    if status == 200 and a.replace_:
+        s, t = api_request("DELETE", f"{api}/releases/{rel['id']}", token)
         print(f"altes Release {a.tag} geloescht / old release deleted: {s}")
         if s not in (204, 404):
             sys.exit(f"Loeschen fehlgeschlagen / delete failed: {s} {t}")
         rel = None
     elif status != 200:
         rel = None
-    if a.ersetzen:
-        s, t = anfrage("DELETE", f"{api}/tags/{tag_q}", token)
+    if a.replace_:
+        s, t = api_request("DELETE", f"{api}/tags/{tag_q}", token)
         print(f"alter Tag {a.tag} / old tag: {s}")
         if s not in (204, 404):
             sys.exit(f"Tag-Loeschen fehlgeschlagen / tag delete failed: {s} {t}")
 
     if rel is None:
-        s, rel = anfrage("POST", f"{api}/releases", token, {
-            "tag_name": a.tag, "target_commitish": a.ziel, "name": a.titel,
-            "body": text, "prerelease": a.vorab, "draft": False})
+        s, rel = api_request("POST", f"{api}/releases", token, {
+            "tag_name": a.tag, "target_commitish": a.target_, "name": a.title_,
+            "body": text, "prerelease": a.ahead, "draft": False})
         if s != 201:
             sys.exit(f"Release anlegen fehlgeschlagen / create failed: {s} {rel}")
         print(f"Release {a.tag} angelegt / created: {rel['html_url']}")
     else:
-        s, rel = anfrage("PATCH", f"{api}/releases/{rel['id']}", token, {
-            "name": a.titel, "body": text, "prerelease": a.vorab})
+        s, rel = api_request("PATCH", f"{api}/releases/{rel['id']}", token, {
+            "name": a.title_, "body": text, "prerelease": a.ahead})
         if s != 200:
             sys.exit(f"Release aendern fehlgeschlagen / update failed: {s} {rel}")
         print(f"Release {a.tag} vorhanden, Dateien werden ersetzt / exists: {rel['html_url']}")
 
-    vorhanden = {x["name"]: x["id"] for x in rel.get("assets") or []}
-    for d in map(Path, a.dateien):
-        if d.name in vorhanden:
-            anfrage("DELETE", f"{api}/releases/{rel['id']}/assets/{vorhanden[d.name]}", token)
-        grenze = uuid.uuid4().hex
-        typ = mimetypes.guess_type(d.name)[0] or "application/octet-stream"
-        rumpf = (f"--{grenze}\r\nContent-Disposition: form-data; name=\"attachment\"; "
-                 f"filename=\"{d.name}\"\r\nContent-Type: {typ}\r\n\r\n").encode() \
-            + d.read_bytes() + f"\r\n--{grenze}--\r\n".encode()
-        s, t = anfrage("POST", f"{api}/releases/{rel['id']}/assets?name="
-                       f"{urllib.parse.quote(d.name)}", token, rumpf,
-                       {"Content-Type": f"multipart/form-data; boundary={grenze}"})
+    present = {x["name"]: x["id"] for x in rel.get("assets") or []}
+    for d in map(Path, a.file_list):
+        if d.name in present:
+            api_request("DELETE", f"{api}/releases/{rel['id']}/assets/{present[d.name]}", token)
+        limit = uuid.uuid4().hex
+        type_name = mimetypes.guess_type(d.name)[0] or "application/octet-stream"
+        body = (f"--{limit}\r\nContent-Disposition: form-data; name=\"attachment\"; "
+                 f"filename=\"{d.name}\"\r\nContent-Type: {type_name}\r\n\r\n").encode() \
+            + d.read_bytes() + f"\r\n--{limit}--\r\n".encode()
+        s, t = api_request("POST", f"{api}/releases/{rel['id']}/assets?name="
+                       f"{urllib.parse.quote(d.name)}", token, body,
+                       {"Content-Type": f"multipart/form-data; boundary={limit}"})
         if s != 201:
             sys.exit(f"Hochladen fehlgeschlagen / upload failed: {d.name}: {s} {t}")
         print(f"hochgeladen / uploaded: {d.name} ({d.stat().st_size} Bytes)")

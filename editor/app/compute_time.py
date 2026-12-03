@@ -39,16 +39,16 @@ from pathlib import Path
 _MAX_BYTES = 1 << 20          # groessere Protokolle werden neu begonnen
 
 
-def log_datei() -> Path:
+def log_file() -> Path:
     """Pfad des Zeitprotokolls. Path of the timing log."""
     import appconfig
     return appconfig.base_dir() / "logs" / "neue_karte.log"
 
 
-def _vorbereiten() -> Path | None:
+def _prepare() -> Path | None:
     """Protokollordner anlegen, zu grosse Datei neu beginnen -> Pfad oder None."""
     try:
-        p = log_datei()
+        p = log_file()
         p.parent.mkdir(parents=True, exist_ok=True)
         if p.exists() and p.stat().st_size > _MAX_BYTES:
             p.unlink()
@@ -57,9 +57,9 @@ def _vorbereiten() -> Path | None:
         return None
 
 
-def schreiben(text: str) -> None:
+def write_(text: str) -> None:
     """Text an das Protokoll anhaengen (Fehler werden verschluckt)."""
-    p = _vorbereiten()
+    p = _prepare()
     if p is None:
         return
     try:
@@ -72,7 +72,7 @@ def schreiben(text: str) -> None:
 # ---------------------------------------------------------------------------
 # stderr der Bibliothek / the library's stderr
 
-def bibliothek_laden(laden):
+def library_load(load_data):
     """`laden()` (importiert op2maplib) mit Zeittabelle und umgeleitetem stderr.
 
     Schaltet OM_MAPGEN_TIMES ein, wenn es nicht gesetzt ist ("0" schaltet es ab).
@@ -80,7 +80,7 @@ def bibliothek_laden(laden):
     pointing at the log."""
     os.environ.setdefault("OM_MAPGEN_TIMES", "1")
     if sys.platform != "win32":
-        return laden()
+        return load_data()
     import ctypes
     from ctypes import wintypes
     k32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -94,7 +94,7 @@ def bibliothek_laden(laden):
     FILE_APPEND_DATA, SYNCHRONIZE = 0x0004, 0x00100000
     SHARE_ALL, OPEN_ALWAYS, NORMAL = 0x7, 4, 0x80
     INVALID = wintypes.HANDLE(-1).value
-    p = _vorbereiten()
+    p = _prepare()
     h = None
     if p is not None:
         # Nur Anhaengen: jede Schreibung landet am Dateiende, auch wenn der
@@ -104,23 +104,23 @@ def bibliothek_laden(laden):
                             OPEN_ALWAYS, NORMAL, None)
         if not h or h == INVALID:
             h = None
-    alt = k32.GetStdHandle(STD_ERROR_HANDLE)
+    old_value = k32.GetStdHandle(STD_ERROR_HANDLE)
     if h is not None:
         k32.SetStdHandle(STD_ERROR_HANDLE, h)   # der Handle bleibt offen (gehoert der DLL)
     try:
-        return laden()
+        return load_data()
     finally:
         if h is not None:
-            k32.SetStdHandle(STD_ERROR_HANDLE, alt)
+            k32.SetStdHandle(STD_ERROR_HANDLE, old_value)
 
 
 @contextlib.contextmanager
-def stderr_ins_protokoll():
+def stderr_ins_log():
     """Ausserhalb von Windows: fd 2 waehrend der Rechnung auf das Protokoll legen."""
     if sys.platform == "win32":
         yield
         return
-    p = _vorbereiten()
+    p = _prepare()
     if p is None:
         yield
         return
@@ -129,7 +129,7 @@ def stderr_ins_protokoll():
     except Exception:
         pass
     try:
-        alt = os.dup(2)
+        old_value = os.dup(2)
         fd = os.open(p, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     except OSError:
         yield
@@ -138,8 +138,8 @@ def stderr_ins_protokoll():
         os.dup2(fd, 2)
         yield
     finally:
-        os.dup2(alt, 2)
-        os.close(alt)
+        os.dup2(old_value, 2)
+        os.close(old_value)
         os.close(fd)
 
 
@@ -168,7 +168,7 @@ _EXECUTION_SPEED = 0x1                   # PROCESS_POWER_THROTTLING_EXECUTION_SP
 _IDLE, _BELOW_NORMAL, _NORMAL = 0x40, 0x4000, 0x20
 
 
-def _drossel_struktur():
+def _throttle_structure():
     import ctypes
     from ctypes import wintypes
 
@@ -179,7 +179,7 @@ def _drossel_struktur():
 
 
 @contextlib.contextmanager
-def volle_leistung(notiz: list | None = None):
+def full_performance(note: list | None = None):
     """Waehrend des Blocks: kein Power Throttling, mindestens normale Prioritaet.
 
     `notiz` bekommt eine Zeile ueber den vorherigen Zustand (fuer das Protokoll).
@@ -192,37 +192,37 @@ def volle_leistung(notiz: list | None = None):
     try:
         k32 = _kernel32()
         proc = k32.GetCurrentProcess()
-        State = _drossel_struktur()
-        vorher = State(1, 0, 0)
-        gelesen = bool(getattr(k32, "GetProcessInformation", None)) and bool(
+        State = _throttle_structure()
+        previous_ = State(1, 0, 0)
+        read = bool(getattr(k32, "GetProcessInformation", None)) and bool(
             k32.GetProcessInformation(proc, _PROCESS_POWER_THROTTLING,
-                                      ctypes.byref(vorher), ctypes.sizeof(vorher)))
-        aus = State(1, _EXECUTION_SPEED, 0)     # gesteuert: Drosselung aus / HighQoS
-        gesetzt = bool(k32.SetProcessInformation(proc, _PROCESS_POWER_THROTTLING,
-                                                 ctypes.byref(aus), ctypes.sizeof(aus)))
-        klasse = k32.GetPriorityClass(proc)
-        gehoben = klasse in (_IDLE, _BELOW_NORMAL) and bool(k32.SetPriorityClass(proc, _NORMAL))
+                                      ctypes.byref(previous_), ctypes.sizeof(previous_)))
+        output = State(1, _EXECUTION_SPEED, 0)     # gesteuert: Drosselung aus / HighQoS
+        is_set = bool(k32.SetProcessInformation(proc, _PROCESS_POWER_THROTTLING,
+                                                 ctypes.byref(output), ctypes.sizeof(output)))
+        category = k32.GetPriorityClass(proc)
+        raised = category in (_IDLE, _BELOW_NORMAL) and bool(k32.SetPriorityClass(proc, _NORMAL))
     except Exception as e:                       # alte Windows-Versionen, fehlende Funktionen
-        if notiz is not None:
-            notiz.append(f"Effizienzmodus: nicht steuerbar ({type(e).__name__}: {e})")
+        if note is not None:
+            note.append(f"Effizienzmodus: nicht steuerbar ({type(e).__name__}: {e})")
         yield
         return
-    if notiz is not None:
-        eco = ("an" if vorher.ControlMask & _EXECUTION_SPEED and vorher.StateMask & _EXECUTION_SPEED
-               else "aus/System" if gelesen else "unbekannt")
-        notiz.append(f"Effizienzmodus vorher: {eco}, Prioritaetsklasse 0x{klasse:x}; "
-                     f"waehrend der Rechnung: Drosselung {'aus' if gesetzt else 'NICHT abgeschaltet'}"
-                     f"{', Prioritaet normal' if gehoben else ''}")
+    if note is not None:
+        eco = ("an" if previous_.ControlMask & _EXECUTION_SPEED and previous_.StateMask & _EXECUTION_SPEED
+               else "aus/System" if read else "unbekannt")
+        note.append(f"Effizienzmodus vorher: {eco}, Prioritaetsklasse 0x{category:x}; "
+                     f"waehrend der Rechnung: Drosselung {'aus' if is_set else 'NICHT abgeschaltet'}"
+                     f"{', Prioritaet normal' if raised else ''}")
     try:
         yield
     finally:
         try:
-            if gesetzt:
-                zurueck = State(1, vorher.ControlMask, vorher.StateMask) if gelesen else State(1, 0, 0)
+            if is_set:
+                back = State(1, previous_.ControlMask, previous_.StateMask) if read else State(1, 0, 0)
                 k32.SetProcessInformation(proc, _PROCESS_POWER_THROTTLING,
-                                          ctypes.byref(zurueck), ctypes.sizeof(zurueck))
-            if gehoben:
-                k32.SetPriorityClass(proc, klasse)
+                                          ctypes.byref(back), ctypes.sizeof(back))
+            if raised:
+                k32.SetPriorityClass(proc, category)
         except Exception:
             pass
 
@@ -239,26 +239,26 @@ def cpu_avx2() -> str:
             return "ja" if ctypes.windll.kernel32.IsProcessorFeaturePresent(
                 PF_AVX2_INSTRUCTIONS_AVAILABLE) else "nein"
         if Path("/proc/cpuinfo").exists():
-            for zeile in Path("/proc/cpuinfo").read_text().splitlines():
-                if zeile.startswith("flags"):
-                    return "ja" if " avx2" in zeile else "nein"
+            for line in Path("/proc/cpuinfo").read_text().splitlines():
+                if line.startswith("flags"):
+                    return "ja" if " avx2" in line else "nein"
     except Exception:
         pass
     return "?"
 
 
-def logische_kerne() -> int:
+def logical_cores() -> int:
     """Nutzbare logische Prozessoren (Affinitaet beachtet, wo Python es kann).
     Jede Quelle darf fehlen oder None liefern (z. B. aeltere Pythons ohne
     os.process_cpu_count, Windows ohne sched_getaffinity); dann die naechste,
     zuletzt 4. Usable logical processors; every source may be missing/None."""
-    for quelle in (getattr(os, "process_cpu_count", None),
+    for source_name in (getattr(os, "process_cpu_count", None),
                    lambda: len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
                    os.cpu_count):
-        if quelle is None:
+        if source_name is None:
             continue
         try:
-            n = quelle()
+            n = source_name()
         except (OSError, ValueError, TypeError):
             n = None
         if n and int(n) > 0:
@@ -266,31 +266,31 @@ def logische_kerne() -> int:
     return 4
 
 
-class Protokoll:
+class Log:
     """Eine Rechnung im Zeitprotokoll: Kopf, Zeiten je Schritt, Abschluss.
     One computation in the timing log."""
 
-    def __init__(self, titel: str):
+    def __init__(self, title_: str):
         self.t0 = time.perf_counter()
-        self.zeiten: list[tuple[str, float]] = []
-        self.notizen: list[str] = []
-        schreiben(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')}  {titel}\n"
+        self.times: list[tuple[str, float]] = []
+        self.notes: list[str] = []
+        write_(f"\n=== {time.strftime('%Y-%m-%d %H:%M:%S')}  {title_}\n"
                   f"    {platform.platform()}, Python {platform.python_version()}, "
-                  f"logische Kerne {logische_kerne()}, CPU AVX2 {cpu_avx2()}\n")
+                  f"logische Kerne {logical_cores()}, CPU AVX2 {cpu_avx2()}\n")
 
     @contextlib.contextmanager
-    def schritt(self, name: str):
+    def step(self, name: str):
         t = time.perf_counter()
         try:
             yield
         finally:
-            self.zeiten.append((name, time.perf_counter() - t))
+            self.times.append((name, time.perf_counter() - t))
 
-    def notiz(self, text: str) -> None:
-        self.notizen.append(text)
+    def note(self, text: str) -> None:
+        self.notes.append(text)
 
-    def abschluss(self, name: str = "gesamt") -> None:
-        zeilen = [f"    {t}\n" for t in self.notizen]
-        zeilen += [f"    {n:<34} {s:9.2f} s\n" for n, s in self.zeiten]
-        zeilen.append(f"    {name:<34} {time.perf_counter() - self.t0:9.2f} s\n")
-        schreiben("--- Editor:\n" + "".join(zeilen))
+    def completion(self, name: str = "gesamt") -> None:
+        line_list = [f"    {t}\n" for t in self.notes]
+        line_list += [f"    {n:<34} {s:9.2f} s\n" for n, s in self.times]
+        line_list.append(f"    {name:<34} {time.perf_counter() - self.t0:9.2f} s\n")
+        write_("--- Editor:\n" + "".join(line_list))

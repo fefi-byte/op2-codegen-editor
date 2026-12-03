@@ -96,10 +96,10 @@ def check_vehicle_direction(win, app) -> None:
     win.list.setCurrentRow(0)
     win._activate_placement()
     pump(app)
-    check("Richtungsauswahl sichtbar", not win.richtung_row.isHidden())
-    win.richtung_combo.setCurrentIndex(4)
-    win._richtung_drehen(1)
-    check("R dreht weiter", win.richtung_combo.currentData() == 5)
+    check("Richtungsauswahl sichtbar", not win.direction_row.isHidden())
+    win.direction_combo.setCurrentIndex(4)
+    win._direction_rotate(1)
+    check("R dreht weiter", win.direction_combo.currentData() == 5)
     win.on_place(70, 70)
     pump(app)
     fz = win.objects[-1]
@@ -253,9 +253,9 @@ def check_trigger_panel(win, app) -> None:
         check("Forschungs-Trigger: Marks verborgen", not tp.form.isRowVisible(tp.marks))
 
     # Punkt-Ausloeser: Karten-Pick setzt x/y / point trigger: map pick
-    punkt = next((label for label, spec in TRIGGER_CONDITIONS.items() if spec[0] == "point"), None)
-    if check("Bedingung 'point' vorhanden", punkt is not None) and win.map is not None:
-        tp.cond.setCurrentIndex(tp.cond.findData(punkt))
+    point = next((label for label, spec in TRIGGER_CONDITIONS.items() if spec[0] == "point"), None)
+    if check("Bedingung 'point' vorhanden", point is not None) and win.map is not None:
+        tp.cond.setCurrentIndex(tp.cond.findData(point))
         pump(app)
         check("Punkt-Trigger: Pick-Knopf sichtbar", tp.form.isRowVisible(tp.pick_btn))
         tp.pick_btn.click()
@@ -275,9 +275,9 @@ def check_trigger_panel(win, app) -> None:
         tp.cond.setCurrentIndex(tp.cond.findData(fu))
         tp._load(tp._idx)
         pump(app)
-        knoepfe = [b for b in tp.unit_checks_widget.findChildren(QPushButton) if b.text() == "📍"]
-        if check("findUnit-Zeile hat Pick-Knopf", len(knoepfe) == 1):
-            knoepfe[0].click()
+        button_list = [b for b in tp.unit_checks_widget.findChildren(QPushButton) if b.text() == "📍"]
+        if check("findUnit-Zeile hat Pick-Knopf", len(button_list) == 1):
+            button_list[0].click()
             pump(app)
             win.on_place(20, 22)
             pump(app)
@@ -290,17 +290,17 @@ def check_trigger_panel(win, app) -> None:
         kind="byDifficulty", hard_actions=[TriggerAction(kind="message", text="x")]))
     tp.refresh_actions()
     pump(app)
-    karten = [k for k in tp.act_scroll.widget().findChildren(ActionCard) if k.a.kind == "byDifficulty"]
-    check("Schwierigkeits-Karte gebaut", len(karten) == 1)
+    maps = [k for k in tp.act_scroll.widget().findChildren(ActionCard) if k.a.kind == "byDifficulty"]
+    check("Schwierigkeits-Karte gebaut", len(maps) == 1)
     from app.validation import validate_mission
     from app.i18n import tr as _tr
     # Texte der Pruefung ueber tr() bilden, damit der Test in jeder Sprache laeuft.
     # Build the check texts via tr() so the test works in every UI language.
-    diff_texte = {_tr("validation.diff_empty", t=win.triggers[0].name)} | {
+    diff_texts = {_tr("validation.diff_empty", t=win.triggers[0].name)} | {
         _tr("validation.diff_one_branch", t=win.triggers[0].name, grad=_tr(f"validation.diff_{g}"))
         for g in ("leicht", "normal", "schwer")}
-    befunde = [b for b in validate_mission(win) if b[1] in diff_texte]
-    check("Pruefung: nur ein Zweig -> Hinweis", [b[0] for b in befunde] == ["info"], str(befunde))
+    findings = [b for b in validate_mission(win) if b[1] in diff_texts]
+    check("Pruefung: nur ein Zweig -> Hinweis", [b[0] for b in findings] == ["info"], str(findings))
     win.triggers[0].actions.clear()
     tp.refresh_actions()
 
@@ -326,7 +326,7 @@ def check_groups_panel(win, app) -> None:
     check("Gruppe ueber Menue angelegt", len(gp.groups) == before + 1)
 
 
-def unbrauchbarer_boden(win) -> int:
+def unusable_ground(win) -> int:
     """Kacheln, deren Boden der Generator nirgends setzen kann.
 
     Schnee hat von 222 Kacheln keine einzige setzbare, Lava gar keine. Steht
@@ -339,89 +339,89 @@ def unbrauchbarer_boden(win) -> int:
     no brush painted it there -- measured, it came in through the cliff painter,
     which laid a band of 28 snow tiles across a sand map while painting dirt.
     """
-    from app.boeden import boeden
-    tm = boeden()
-    schlecht = {f for f in range(len(tm.families)) if not tm.familie_nutzbar(f)}
+    from app.grounds import grounds
+    tm = grounds()
+    bad = {f for f in range(len(tm.families)) if not tm.family_usable(f)}
     return sum(1 for y in range(win.map.height) for x in range(win.map.width)
-               if int(tm.family_of[win.map.tile_mapping_index(x, y)]) in schlecht)
+               if int(tm.family_of[win.map.tile_mapping_index(x, y)]) in bad)
 
 
 def check_mission_layout(win, app) -> None:
     """Neues Layout: Gliederung, Doppelklick-Editor, Abbrechen, Ziehen."""
     import copy
     from mission_model import TriggerDef
-    win._bearbeiten_bestaetigen() if win._bearbeitung else None
-    win._modus_setzen("mission")
+    win._edit_confirm() if win._editing else None
+    win._mode_set("mission")
     pump(app)
-    check("Gliederung sichtbar", win._linke_seite.currentIndex() == 0
+    check("Gliederung sichtbar", win._left_side.currentIndex() == 0
           and win.outline.isVisible())
     check("rechte Docks aus", not win.overview_dock.isVisible())
 
     # Neue Baugruppe ueber "Neu" -> Editor links, Abbrechen entfernt sie.
     n = len(win.building_groups)
-    win._neu_anlegen("group_building")
+    win._new_create("group_building")
     pump(app)
-    check("Neu oeffnet den Editor links", win._linke_seite.currentIndex() == 1
+    check("Neu oeffnet den Editor links", win._left_side.currentIndex() == 1
           and win.groups_panel.isVisible())
-    check("Editor zeigt nur das Formular", not win.groups_panel._listenteil.isVisible())
-    win._bearbeiten_abbrechen()
+    check("Editor zeigt nur das Formular", not win.groups_panel._list_part.isVisible())
+    win._edit_cancel()
     pump(app)
     check("Abbrechen verwirft die neue Gruppe", len(win.building_groups) == n,
           f"{n} -> {len(win.building_groups)}")
-    check("zurueck in der Gliederung", win._linke_seite.currentIndex() == 0)
+    check("zurueck in der Gliederung", win._left_side.currentIndex() == 0)
 
     # Trigger umbenennen, bestaetigen -> bleibt.
     win.triggers.append(TriggerDef(name="ZeitTest", condition="time", marks=10))
     win._refresh_overview()
     i = len(win.triggers) - 1
-    win._bearbeiten_oeffnen("trigger", i)
+    win._edit_open("trigger", i)
     pump(app)
     win.trigger_panel.trigger_name.setText("ZeitTest2") \
         if hasattr(win.trigger_panel, "trigger_name") else None
     win.triggers[i].name = "ZeitTest2"
-    win._bearbeiten_bestaetigen()
+    win._edit_confirm()
     pump(app)
     check("Bestaetigen behaelt die Aenderung", win.triggers[i].name == "ZeitTest2")
-    check("Auswahl nach Bestaetigen", win._auswahl == ("trigger", i))
+    check("Auswahl nach Bestaetigen", win._selection == ("trigger", i))
 
     # Gruppenbereich auf der Karte ziehen.
-    win._neu_anlegen("group_building")
-    win._bearbeiten_bestaetigen()
+    win._new_create("group_building")
+    win._edit_confirm()
     g = win.building_groups[-1]
     x, y = g.rect_x, g.rect_y
-    win._auswahl = ("group", g.name)
-    win._letzter_klick = (None, 0.0)
-    win._karte_klick(x + 2, y + 2)
-    win._karte_ziehen(x + 5, y + 4)
-    win._karte_loslassen(x + 5, y + 4)
+    win._selection = ("group", g.name)
+    win._last_click = (None, 0.0)
+    win._map_click(x + 2, y + 2)
+    win._map_drag(x + 5, y + 4)
+    win._map_release(x + 5, y + 4)
     check("Gruppenbereich laesst sich verschieben", (g.rect_x, g.rect_y) == (x + 3, y + 2),
           f"({x},{y}) -> ({g.rect_x},{g.rect_y})")
     w0 = g.rect_width
-    win._letzter_klick = (None, 0.0)
-    win._karte_klick(g.rect_x + g.rect_width - 1, g.rect_y + g.rect_height - 1)
-    win._karte_ziehen(g.rect_x + g.rect_width + 1, g.rect_y + g.rect_height - 1)
-    win._karte_loslassen(0, 0)
+    win._last_click = (None, 0.0)
+    win._map_click(g.rect_x + g.rect_width - 1, g.rect_y + g.rect_height - 1)
+    win._map_drag(g.rect_x + g.rect_width + 1, g.rect_y + g.rect_height - 1)
+    win._map_release(0, 0)
     check("Ecke zieht den Bereich auf", g.rect_width == w0 + 2, f"{w0} -> {g.rect_width}")
-    check("Auswahl gezeichnet", len(win._auswahl_items) > 0)
+    check("Auswahl gezeichnet", len(win._selection_items) > 0)
 
     # Kampfgruppe: Bereich heisst idle_*, muss genauso zieh- und sichtbar sein;
     # der Baubereich wird dabei ausgeblendet.
     win.list.setCurrentRow(0)
     check("verdeckter Katalog schaltet das Platzieren nicht scharf",
           not win._placement_active)
-    win._neu_anlegen("group_fight")
+    win._new_create("group_fight")
     f = win.fight_groups[-1]
     pump(app)
-    texte = [it.text() for it in win._overlay_items if hasattr(it, "text")]
-    check("Kampfgruppen-Bereich auf der Karte", f.name in texte, str(texte))
-    check("Baubereich beim Kampfgruppen-Bearbeiten ausgeblendet", g.name not in texte)
-    win._bearbeiten_bestaetigen()
-    win._auswahl = ("group", f.name)
+    texts = [it.text() for it in win._overlay_items if hasattr(it, "text")]
+    check("Kampfgruppen-Bereich auf der Karte", f.name in texts, str(texts))
+    check("Baubereich beim Kampfgruppen-Bearbeiten ausgeblendet", g.name not in texts)
+    win._edit_confirm()
+    win._selection = ("group", f.name)
     x, y = f.idle_x, f.idle_y
-    win._letzter_klick = (None, 0.0)
-    win._karte_klick(x + 2, y + 2)
-    win._karte_ziehen(x + 4, y + 3)
-    win._karte_loslassen(0, 0)
+    win._last_click = (None, 0.0)
+    win._map_click(x + 2, y + 2)
+    win._map_drag(x + 4, y + 3)
+    win._map_release(0, 0)
     check("Kampfgruppen-Bereich laesst sich verschieben",
           (f.idle_x, f.idle_y) == (x + 2, y + 1), f"({x},{y}) -> ({f.idle_x},{f.idle_y})")
     check("nach Bestaetigen nicht im Platziermodus", not win._placement_active)
@@ -429,11 +429,11 @@ def check_mission_layout(win, app) -> None:
     # Neue Gruppe liegt im sichtbaren Ausschnitt, nicht oben links.
     win.view.centerOn(60 * 32, 60 * 32)
     pump(app)
-    win._neu_anlegen("group_mining")
+    win._new_create("group_mining")
     m = win.groups_panel.groups[win.groups_panel._idx]
     check("neue Gruppe im Bildausschnitt", (m.idle_x, m.idle_y) != (0, 0),
           f"({m.idle_x},{m.idle_y})")
-    win._bearbeiten_abbrechen()
+    win._edit_cancel()
 
     # Einheit erzeugen: Kartenklick traegt die Einheit in die Liste ein, und
     # die X/Y-Felder ohne Pfeile zeigen ihren Wert (Stylesheet-Falle).
@@ -443,12 +443,12 @@ def check_mission_layout(win, app) -> None:
     tu.actions.append(TriggerAction(kind="createUnit"))
     win.triggers.append(tu)
     win._refresh_overview()
-    win._bearbeiten_oeffnen("trigger", len(win.triggers) - 1)
+    win._edit_open("trigger", len(win.triggers) - 1)
     pump(app)
-    karte = win.trigger_panel.act_scroll.widget().findChildren(ActionCard)[0]
-    karte.expand()
+    map_ = win.trigger_panel.act_scroll.widget().findChildren(ActionCard)[0]
+    map_.expand()
     pump(app)
-    karte._form._request_pick("primary")
+    map_._form._request_pick("primary")
     win.on_place(33, 34)
     pump(app)
     check("Einheit per Kartenklick in der Liste", tu.actions[0].unit_list
@@ -456,41 +456,41 @@ def check_mission_layout(win, app) -> None:
     form = win.trigger_panel.act_scroll.widget().findChildren(ActionCard)[0]._form
     check("X-Feld zeigt seinen Wert", form.cu_x.lineEdit().width() > 10,
           f"{form.cu_x.lineEdit().width()} px")
-    win._bearbeiten_bestaetigen()
+    win._edit_confirm()
 
     # Umbenennen einer Gruppe zieht die Verweise in Triggern mit; Abbrechen
     # nimmt beides zurueck.
     bg = win.building_groups[0]
-    alt = bg.name
+    old_value = bg.name
     tr_ = TriggerDef(name="Ref", condition="time", marks=5)
-    tr_.actions.append(TriggerAction(kind="recordBuilding", group_name=alt))
+    tr_.actions.append(TriggerAction(kind="recordBuilding", group_name=old_value))
     win.triggers.append(tr_)
     win._refresh_overview()
-    win._bearbeiten_oeffnen("group", alt)
+    win._edit_open("group", old_value)
     pump(app)
-    win.groups_panel.name.setText(alt + "_neu")
-    win._bearbeiten_bestaetigen()
+    win.groups_panel.name.setText(old_value + "_neu")
+    win._edit_confirm()
     check("Umbenennen zieht Aktions-Verweis mit",
-          win.triggers[-1].actions[0].group_name == alt + "_neu",
+          win.triggers[-1].actions[0].group_name == old_value + "_neu",
           win.triggers[-1].actions[0].group_name)
-    win._bearbeiten_oeffnen("group", alt + "_neu")
+    win._edit_open("group", old_value + "_neu")
     pump(app)
     win.groups_panel.name.setText("Zwischen")
-    win.groups_panel.umbenennen_nachziehen()
-    win._bearbeiten_abbrechen()
+    win.groups_panel.rename_follow_up()
+    win._edit_cancel()
     check("Abbrechen nimmt Umbenennung samt Verweisen zurueck",
-          win.building_groups[0].name == alt + "_neu"
-          and win.triggers[-1].actions[0].group_name == alt + "_neu",
+          win.building_groups[0].name == old_value + "_neu"
+          and win.triggers[-1].actions[0].group_name == old_value + "_neu",
           f"{win.building_groups[0].name} / {win.triggers[-1].actions[0].group_name}")
-    ziel = TriggerDef(name="Ziel", condition="time", marks=5)
+    target_ = TriggerDef(name="Ziel", condition="time", marks=5)
     tr_ = win.triggers[-1]
-    win.triggers.append(ziel)
+    win.triggers.append(target_)
     tr_.actions.append(TriggerAction(kind="createTrigger", target="Ziel"))
     win._refresh_overview()
-    win._bearbeiten_oeffnen("trigger", len(win.triggers) - 1)
+    win._edit_open("trigger", len(win.triggers) - 1)
     pump(app)
     win.trigger_panel.name.setText("Ziel2")
-    win._bearbeiten_bestaetigen()
+    win._edit_confirm()
     check("Trigger umbenennen zieht createTrigger mit",
           tr_.actions[-1].target == "Ziel2", tr_.actions[-1].target)
 
@@ -499,42 +499,42 @@ def check_mission_layout(win, app) -> None:
     o.unit_name = "Held"
     tr_.actions.append(TriggerAction(kind="unitCmd", unit_ref="Held"))
     o.unit_name = "Held2"
-    win._einheit_umbenannt(o, "Held")
+    win._unit_renamed(o, "Held")
     check("Einheit umbenennen zieht unitCmd mit",
           tr_.actions[-1].unit_ref == "Held2", tr_.actions[-1].unit_ref)
 
     # Namen loeschen: Rueckfrage. "Behalten" stellt ihn her, "Leeren" leert.
     o.unit_name = ""
-    win._name_loeschen_fragen = lambda *_a: False
-    win._einheit_umbenannt(o, "Held2")
+    win._name_delete_ask = lambda *_a: False
+    win._unit_renamed(o, "Held2")
     check("Name loeschen -> behalten", o.unit_name == "Held2", o.unit_name)
     o.unit_name = ""
-    win._name_loeschen_fragen = lambda *_a: True
-    win._einheit_umbenannt(o, "Held2")
+    win._name_delete_ask = lambda *_a: True
+    win._unit_renamed(o, "Held2")
     check("Name loeschen -> Verweise geleert", tr_.actions[-1].unit_ref == "",
           tr_.actions[-1].unit_ref)
-    del win._name_loeschen_fragen
+    del win._name_delete_ask
 
     # Wenn-Bloecke einklappbar; Zustand uebersteht den Neuaufbau der Liste,
     # und der Seitenbereich wird beim Trigger breiter und danach wieder schmal.
-    wenn = TriggerAction(kind="if", then_actions=[TriggerAction(kind="message")])
+    if_part = TriggerAction(kind="if", then_actions=[TriggerAction(kind="message")])
     tw = TriggerDef(name="Wenn", condition="time", marks=5)
-    tw.actions.append(wenn)
+    tw.actions.append(if_part)
     win.triggers.append(tw)
     win._refresh_overview()
     b0 = win._mission_dock.width()
-    win._bearbeiten_oeffnen("trigger", len(win.triggers) - 1)
+    win._edit_open("trigger", len(win.triggers) - 1)
     pump(app)
     check("Seitenbereich beim Trigger breiter", win._mission_dock.width() > b0,
           f"{b0} -> {win._mission_dock.width()}")
-    win.trigger_panel.bloecke_setzen(True)
+    win.trigger_panel.blocks_set(True)
     win.trigger_panel.refresh_actions()
     pump(app)
-    karten = [k for k in win.trigger_panel.act_scroll.widget().findChildren(ActionCard)
+    maps = [k for k in win.trigger_panel.act_scroll.widget().findChildren(ActionCard)
               if k.a.kind == "if"]
     check("Wenn-Block bleibt nach Neuaufbau zu",
-          karten and not karten[0]._if_body.isVisible() and karten[0]._if_kurz.isVisible())
-    win._bearbeiten_bestaetigen()
+          maps and not maps[0]._if_body.isVisible() and maps[0]._if_short.isVisible())
+    win._edit_confirm()
     pump(app)
     check("Seitenbereich danach wieder schmal", abs(win._mission_dock.width() - b0) < 30,
           f"{win._mission_dock.width()} vs {b0}")
@@ -542,28 +542,28 @@ def check_mission_layout(win, app) -> None:
     # Verschachtelte Schleifen: Titel/Namen je Ebene, Platzhalter aufgeloest,
     # und "je Einheit" filtert nicht stillschweigend auf Scouts.
     from mission_model import ActionCondition
-    innen = TriggerAction(kind="if", loop_mode="forEach", unit_type="mapAny",
+    inner = TriggerAction(kind="if", loop_mode="forEach", unit_type="mapAny",
                           conditions=[ActionCondition(kind="loopUnitDamage", loop_level="outer")],
                           then_actions=[TriggerAction(kind="unitCmd", unit_ref="<loop:outer>")])
-    aussen = TriggerAction(kind="if", loop_mode="forEach", unit_type="mapAny", then_actions=[innen])
-    neu_if = TriggerAction(kind="if")
+    outer = TriggerAction(kind="if", loop_mode="forEach", unit_type="mapAny", then_actions=[inner])
+    new_if = TriggerAction(kind="if")
     ts = TriggerDef(name="Schleifen", condition="time", marks=5)
-    ts.actions = [aussen, neu_if]
+    ts.actions = [outer, new_if]
     win.triggers.append(ts)
     win._refresh_overview()
-    win._bearbeiten_oeffnen("trigger", len(win.triggers) - 1)
+    win._edit_open("trigger", len(win.triggers) - 1)
     pump(app)
-    karten = {id(k.a): k for k in win.trigger_panel.act_scroll.widget().findChildren(ActionCard)}
-    ki = karten[id(innen)]
-    check("innere Schleife heisst unit2", "unit2" in ki._title_lbl.text(), ki._title_lbl.text())
-    befehl = karten[id(innen.then_actions[0])]
-    check("aeussere Schleifen-Einheit aufgeloest", befehl._det.text().startswith("unit "),
-          befehl._det.text())
-    kn = karten[id(neu_if)]
+    maps = {id(k.a): k for k in win.trigger_panel.act_scroll.widget().findChildren(ActionCard)}
+    ai = maps[id(inner)]
+    check("innere Schleife heisst unit2", "unit2" in ai._title_lbl.text(), ai._title_lbl.text())
+    command = maps[id(inner.then_actions[0])]
+    check("aeussere Schleifen-Einheit aufgeloest", command._det.text().startswith("unit "),
+          command._det.text())
+    kn = maps[id(new_if)]
     kn._loop_mode.setCurrentIndex(kn._loop_mode.findData("forEach"))
     pump(app)
-    check("neue je-Einheit-Schleife ohne Scout-Filter", neu_if.unit_type == "mapAny", neu_if.unit_type)
-    win._bearbeiten_bestaetigen()
+    check("neue je-Einheit-Schleife ohne Scout-Filter", new_if.unit_type == "mapAny", new_if.unit_type)
+    win._edit_confirm()
 
     # --- Trigger-Funktionen: Beenden, Kopieren, Ziehen, Ablauf, Suche ---
     from app.dialogs import action_cards as ac
@@ -577,66 +577,66 @@ def check_mission_layout(win, app) -> None:
     win.triggers += [t1, t2]
     win._refresh_overview()
     i2 = len(win.triggers) - 1
-    win._bearbeiten_oeffnen("trigger", i2)
+    win._edit_open("trigger", i2)
     pump(app)
-    check("Ablaufleiste nennt beendeten Trigger", "Welle" in win.trigger_panel.ablauf.text(),
-          win.trigger_panel.ablauf.text()[:120])
-    liste = win.trigger_panel.act_scroll.widget()
+    check("Ablaufleiste nennt beendeten Trigger", "Welle" in win.trigger_panel.flow_list.text(),
+          win.trigger_panel.flow_list.text()[:120])
+    item_list = win.trigger_panel.act_scroll.widget()
     # Nachricht "a" in den Wenn-Block ziehen
-    innen = [w_ for w_ in liste.findChildren(ac.ActionListWidget) if w_.actions is t2.actions[2].then_actions][0]
-    innen.verschieben(t2.actions[1], t2.actions, 0)
+    inner = [w_ for w_ in item_list.findChildren(ac.ActionListWidget) if w_.actions is t2.actions[2].then_actions][0]
+    inner.move_(t2.actions[1], t2.actions, 0)
     pump(app)
     check("Aktion in Wenn-Block gezogen", len(t2.actions) == 2 and
           [a_.text for a_ in t2.actions[1].then_actions] == ["a", "b"],
           str([a_.kind for a_ in t2.actions]))
     # Block nicht in sich selbst ziehen
-    liste = win.trigger_panel.act_scroll.widget()
-    innen = [w_ for w_ in liste.findChildren(ac.ActionListWidget) if w_.actions is t2.actions[1].then_actions][0]
-    innen.verschieben(t2.actions[1], t2.actions, 0)
+    item_list = win.trigger_panel.act_scroll.widget()
+    inner = [w_ for w_ in item_list.findChildren(ac.ActionListWidget) if w_.actions is t2.actions[1].then_actions][0]
+    inner.move_(t2.actions[1], t2.actions, 0)
     check("Wenn-Block nicht in sich selbst", len(t2.actions) == 2)
     # Kopieren + Einfuegen in einen anderen Trigger
-    ac.ablage_setzen([t2.actions[1]])
-    win._bearbeiten_bestaetigen()
-    win._bearbeiten_oeffnen("trigger", i2 - 1)
+    ac.storage_set([t2.actions[1]])
+    win._edit_confirm()
+    win._edit_open("trigger", i2 - 1)
     pump(app)
-    win.trigger_panel.act_scroll.widget().einfuegen()
+    win.trigger_panel.act_scroll.widget().insert_item()
     check("Einfuegen in anderen Trigger", t1.actions[-1].kind == "if"
           and t1.actions[-1] is not t2.actions[1], str([a_.kind for a_ in t1.actions]))
-    win._bearbeiten_bestaetigen()
+    win._edit_confirm()
     # Trigger duplizieren / Suche nach Gruppe in Aktionen
     n = len(win.triggers)
-    win._trigger_duplizieren(i2 - 1)
+    win._trigger_duplicate(i2 - 1)
     check("Trigger dupliziert mit freiem Namen", len(win.triggers) == n + 1
           and win.triggers[i2].name == "Welle 2", win.triggers[i2].name)
     from mission_model import ActionCondition as AC
     t1.extra_conditions.append(AC(kind="buildingCount", value=3))
-    win.outline.suche.setText("fg")
+    win.outline.search_.setText("fg")
     pump(app)
-    baum = win.outline.baum
-    sichtbar = []
-    def sammeln(it):
+    tree_view = win.outline.tree_view
+    visible = []
+    def collect(it):
         for k_ in range(it.childCount()):
             c_ = it.child(k_)
             if not c_.isHidden() and c_.data(0, 256):
-                sichtbar.append(c_.text(0))
-            sammeln(c_)
-    sammeln(baum.invisibleRootItem())
-    check("Suche findet Trigger ueber Gruppe in Aktion", any("Welle" in x for x in sichtbar), str(sichtbar))
-    win.outline.suche.setText("")
-    check("Zeitleiste zeigt Zeit-Trigger", win.zeitleiste.isVisible()
-          and len(win.zeitleiste.eintraege()) >= 2)
+                visible.append(c_.text(0))
+            collect(c_)
+    collect(tree_view.invisibleRootItem())
+    check("Suche findet Trigger ueber Gruppe in Aktion", any("Welle" in x for x in visible), str(visible))
+    win.outline.search_.setText("")
+    check("Zeitleiste zeigt Zeit-Trigger", win.timeline_bar.isVisible()
+          and len(win.timeline_bar.entries()) >= 2)
     from app.validation import validate_mission
-    texte = " ".join(t_ for _s, t_, _z in validate_mission(win))
-    check("Validierung: gleiche Mark + Gruppe", "Mark 40" in texte or "mark 40" in texte, "")
+    texts = " ".join(t_ for _s, t_, _z in validate_mission(win))
+    check("Validierung: gleiche Mark + Gruppe", "Mark 40" in texts or "mark 40" in texts, "")
 
     # Bereich ziehen landet in Rueckgaengig/Wiederholen.
     g = win.building_groups[0]
-    win._auswahl = ("group", g.name)
+    win._selection = ("group", g.name)
     x, y = g.rect_x, g.rect_y
-    win._letzter_klick = (None, 0.0)
-    win._karte_klick(x + 1, y + 1)
-    win._karte_ziehen(x + 4, y + 1)
-    win._karte_loslassen(0, 0)
+    win._last_click = (None, 0.0)
+    win._map_click(x + 1, y + 1)
+    win._map_drag(x + 4, y + 1)
+    win._map_release(0, 0)
     check("Bereich verschoben", g.rect_x == x + 3)
     win.undo()
     check("Rueckgaengig setzt Bereich zurueck", (g.rect_x, g.rect_y) == (x, y),
@@ -645,7 +645,7 @@ def check_mission_layout(win, app) -> None:
     check("Wiederholen verschiebt erneut", g.rect_x == x + 3, str(g.rect_x))
 
     # SetRect einer Mining-Gruppe trifft idle_* (nicht rect_*).
-    win._neu_anlegen("group_mining")
+    win._new_create("group_mining")
     mg = win.groups_panel.groups[win.groups_panel._idx]
     win._begin_rect_pick(mg)
     win._rect_drag_start(20, 21)
@@ -654,7 +654,7 @@ def check_mission_layout(win, app) -> None:
           (mg.idle_x, mg.idle_y, mg.idle_width, mg.idle_height) == (20, 21, 6, 4)
           and not hasattr(mg, "rect_x"),
           f"{mg.idle_x},{mg.idle_y},{mg.idle_width},{mg.idle_height}")
-    win._bearbeiten_abbrechen()
+    win._edit_cancel()
     check("Abbrechen entfernt Bereichs-Schritt",
           not any(op == "bereich" and e["name"] == mg.name for op, e in win._undo_stack))
 
@@ -664,7 +664,7 @@ def check_terrain(win, app) -> None:
     tabs = win._sidebar_tabs
     terrain_idx = win._terrain_tab_index
     panel = win.terrain_panel
-    win._unbrauchbar_vorher = unbrauchbarer_boden(win)
+    win._unusable_before = unusable_ground(win)
 
     tabs.setCurrentIndex(0)
     pump(app)
@@ -703,12 +703,12 @@ def check_terrain(win, app) -> None:
     # the rework: the intent is painted, not the tile.
     from celltypes import (NORTH_CLIFFS, CLIFFS_HIGH_SIDE, CLIFFS_LOW_SIDE,
                            default_cell_type, speed_class)
-    KLIPPE = (NORTH_CLIFFS, CLIFFS_HIGH_SIDE, CLIFFS_LOW_SIDE)
+    CLIFF = (NORTH_CLIFFS, CLIFFS_HIGH_SIDE, CLIFFS_LOW_SIDE)
 
-    def klippen_um(cx, cy, r=16):
+    def cliffs_around(cx, cy, r=16):
         return sum(1 for yy in range(max(0, cy - r), min(win.map.height, cy + r))
                    for xx in range(max(0, cx - r), min(win.map.width, cx + r))
-                   if win.map.cell_type(xx, yy) in KLIPPE)
+                   if win.map.cell_type(xx, yy) in CLIFF)
 
     # Einen Hochland-Pinsel gibt es nicht mehr -- Hochland kommt aus einer
     # gezeichneten Klippe (siehe den Klippenabschnitt weiter unten). Der Weg
@@ -722,31 +722,31 @@ def check_terrain(win, app) -> None:
     # The path behind it stays reachable whenever a ground brush passes over an
     # area carrying highland, so a spot that already has highland is looked up
     # and painted over with dirt -- an action that actually exists.
-    ebenen0 = win._paint_layers()
-    ziel = next(((xx, yy)
+    layers0 = win._paint_layers()
+    target_ = next(((xx, yy)
                  for yy in range(8, win.map.height - 8)
                  for xx in range(8, win.map.width - 8)
-                 if ebenen0.hoehe[yy, xx]), None)
-    check("Hochland auf der Karte gefunden", ziel is not None, str(ziel))
-    x, y = ziel if ziel else (40, 40)
+                 if layers0.height_[yy, xx]), None)
+    check("Hochland auf der Karte gefunden", target_ is not None, str(target_))
+    x, y = target_ if target_ else (40, 40)
     before = win.map.tiles[win.map.tile_index(x, y)]
     # Mit einer Familie malen, die dort noch NICHT liegt -- sonst aendert der
     # Strich nichts und die Pruefungen darunter haetten nichts zu pruefen.
     # Paint with a family not already there, otherwise the stroke changes
     # nothing and the checks below would have nothing to check.
-    _namen = ebenen0.tm.families
-    _da = int(ebenen0.familie[y, x])
+    _names = layers0.tm.families
+    _here = int(layers0.family_[y, x])
     panel.set_brush(next((n for n in ("mud", "roc", "san")
-                          if n in _namen and _namen.index(n) != _da), "mud"))
+                          if n in _names and _names.index(n) != _here), "mud"))
     panel.set_brush_size(9)
     win._terrain_stamp(x, y)
     pump(app)
     # Genau hier lag der Fehler: das Klippenband bestand aus Schneekacheln.
     # This is exactly where the bug sat: the cliff band consisted of snow tiles.
-    nachher_unbrauchbar = unbrauchbarer_boden(win)
+    after_unusable = unusable_ground(win)
     check("Malen an einer Klippe bringt keinen unbrauchbaren Boden mit",
-          nachher_unbrauchbar <= getattr(win, "_unbrauchbar_vorher", 0),
-          f"({getattr(win, '_unbrauchbar_vorher', 0)} -> {nachher_unbrauchbar})")
+          after_unusable <= getattr(win, "_unusable_before", 0),
+          f"({getattr(win, '_unusable_before', 0)} -> {after_unusable})")
     check("Karte als geändert markiert", win.map_edited)
     check("bearbeitete Karte serialisierbar", win.terrain_map_bytes() is not None)
 
@@ -759,14 +759,14 @@ def check_terrain(win, app) -> None:
     # Karteninhalt geaendert hat -- ein festgehaltenes Objekt ist danach alt.
     # Ask live: `_paint_layers()` rebuilds the layers once the map content has
     # changed, so a held reference is stale afterwards.
-    check("Tiefland malen senkt wieder ab", not win._paint_layers().hoehe[y, x])
+    check("Tiefland malen senkt wieder ab", not win._paint_layers().height_[y, x])
 
     # Bodenpinsel wechselt das Biom
     panel.set_brush("san")
     win._terrain_stamp(70, 40)
     pump(app)
-    from app.boeden import boeden
-    tm = boeden()
+    from app.grounds import grounds
+    tm = grounds()
     fam = tm.family_of[win.map.tile_mapping_index(70, 40)]
     check("Sandpinsel setzt Sandboden",
           fam == tm.families.index("san"),
@@ -793,8 +793,8 @@ def check_terrain(win, app) -> None:
     # Painting large areas: while dragging only the layers are collected, the
     # tiles are computed once on release. Otherwise the editor would stall for
     # over a second on every mouse step.
-    from app.boeden import boeden
-    tm2 = boeden()
+    from app.grounds import grounds
+    tm2 = grounds()
     panel.set_brush("san")
 
     # Kleiner Pinsel: waehrend des Ziehens wird live gerechnet.
@@ -811,16 +811,16 @@ def check_terrain(win, app) -> None:
     # painter placed snow tiles whose cliff cell types were read back as
     # highland on the next stroke. (100,100) is pure dirt without highland.
     panel.set_brush_size(9)
-    vor = win.map.tiles[win.map.tile_index(100, 100)]
-    win._terrain_strich_beginnen()
+    before_ = win.map.tiles[win.map.tile_index(100, 100)]
+    win._terrain_stroke_begin()
     win._terrain_stamp(100, 100)
     pump(app)
     check("kleiner Pinsel rechnet live",
-          win.map.tiles[win.map.tile_index(100, 100)] != vor
-          and win._strich_rechteck is None)
-    zwischen = len(win.undo_stack) if hasattr(win, "undo_stack") else None
+          win.map.tiles[win.map.tile_index(100, 100)] != before_
+          and win._stroke_rect is None)
+    between = len(win.undo_stack) if hasattr(win, "undo_stack") else None
     win._terrain_stamp(104, 100)
-    win._terrain_strich_abschliessen()
+    win._terrain_stroke_finish()
     pump(app, 30)
     fam = tm2.family_of[win.map.tile_mapping_index(100, 100)]
     check("live gemalte Flaeche traegt den Boden",
@@ -832,21 +832,21 @@ def check_terrain(win, app) -> None:
     panel.set_brush_size(41)
     check("grosser Pinsel einstellbar", panel.brush_size.value() == 41,
           str(panel.brush_size.value()))
-    vor_strich = win.map.tiles[win.map.tile_index(60, 40)]
-    win._terrain_strich_beginnen()
-    for schritt in range(3):
-        win._terrain_stamp(54 + schritt * 4, 40)
+    before_stroke = win.map.tiles[win.map.tile_index(60, 40)]
+    win._terrain_stroke_begin()
+    for step in range(3):
+        win._terrain_stamp(54 + step * 4, 40)
     pump(app)
     check("grosser Pinsel sammelt waehrend des Ziehens",
-          win._strich_rechteck is not None
-          and win.map.tiles[win.map.tile_index(60, 40)] == vor_strich)
-    win._terrain_strich_abschliessen()
+          win._stroke_rect is not None
+          and win.map.tiles[win.map.tile_index(60, 40)] == before_stroke)
+    win._terrain_stroke_finish()
     pump(app, 40)
     fam = tm2.family_of[win.map.tile_mapping_index(60, 40)]
     check("nach dem Loslassen ist die Flaeche gemalt",
           fam == tm2.families.index("san"),
           f"{tm2.families[fam] if 0 <= fam < len(tm2.families) else fam}")
-    check("Strich ist abgeschlossen", win._strich_rechteck is None)
+    check("Strich ist abgeschlossen", win._stroke_rect is None)
 
     # Der Pinsel muss genau das malen, was er soll: die beruehrten Zellen
     # tragen den gewaehlten Boden, der Uebergang bildet sich aussen herum.
@@ -854,100 +854,100 @@ def check_terrain(win, app) -> None:
     # chosen ground, the transition forms around them.
     panel.set_brush("san")
     panel.set_brush_size(7)
-    win._terrain_strich_beginnen()
+    win._terrain_stroke_begin()
     win._terrain_stamp(30, 90)
-    win._terrain_strich_abschliessen()
+    win._terrain_stroke_finish()
     pump(app, 30)
-    getroffen = [(x, y) for y in range(87, 94) for x in range(27, 34)
+    hit = [(x, y) for y in range(87, 94) for x in range(27, 34)
                  if (x - 30) ** 2 + (y - 90) ** 2 <= 9]
     isan = tm2.families.index("san")
-    rein = sum(1 for x, y in getroffen
+    inside = sum(1 for x, y in hit
                if tm2.family_of[win.map.tile_mapping_index(x, y)] == isan)
     check("gemalte Zellen tragen zu 100 % den gewaehlten Boden",
-          rein == len(getroffen), f"{rein}/{len(getroffen)}")
+          inside == len(hit), f"{inside}/{len(hit)}")
 
     # Klippenpinsel: Punkte klicken statt Flaeche malen, dann setzen.
     # Cliff brush: click points instead of painting an area, then place.
     panel.set_brush("klippe")
-    check("Klippenfeld erscheint mit dem Pinsel", panel.klippen_box.isVisible())
+    check("Klippenfeld erscheint mit dem Pinsel", panel.cliffs_box.isVisible())
     check("Setzen ist ohne Punkte gesperrt",
-          not panel.btn_klippe_setzen.isEnabled())
-    for punkt in ((40, 100), (40, 118)):
-        win._terrain_strich_beginnen()
-        win._terrain_stamp(*punkt)
-        win._terrain_strich_abschliessen()
+          not panel.btn_cliff_set.isEnabled())
+    for point in ((40, 100), (40, 118)):
+        win._terrain_stroke_begin()
+        win._terrain_stamp(*point)
+        win._terrain_stroke_finish()
     pump(app)
-    check("zwei Stuetzpunkte gesetzt", len(win._klippen_punkte) == 2,
-          str(win._klippen_punkte))
+    check("zwei Stuetzpunkte gesetzt", len(win._cliffs_points) == 2,
+          str(win._cliffs_points))
     check("Ziehen legt keine weiteren Punkte an",
-          len(win._klippen_punkte) == 2)
-    check("Vorschau zeigt Punkte und Linie", len(win._klippen_items) >= 3,
-          f"{len(win._klippen_items)} Elemente")
-    check("Setzen ist jetzt frei", panel.btn_klippe_setzen.isEnabled())
-    vorher = [win.map.tile_mapping_index(x, 109) for x in range(37, 44)]
-    win._klippe_setzen()
+          len(win._cliffs_points) == 2)
+    check("Vorschau zeigt Punkte und Linie", len(win._cliffs_items) >= 3,
+          f"{len(win._cliffs_items)} Elemente")
+    check("Setzen ist jetzt frei", panel.btn_cliff_set.isEnabled())
+    previous_ = [win.map.tile_mapping_index(x, 109) for x in range(37, 44)]
+    win._cliff_set()
     pump(app, 30)
-    nachher = [win.map.tile_mapping_index(x, 109) for x in range(37, 44)]
-    check("Klippe hat Kacheln veraendert", vorher != nachher)
-    klippen = sum(1 for x in range(37, 44) for y in range(100, 118)
-                  if win.map.cell_type(x, y) in KLIPPE)
-    check("Klippenzellen entstanden", klippen > 20, f"{klippen} Zellen")
-    check("Punkte sind nach dem Setzen leer", not win._klippen_punkte)
+    after = [win.map.tile_mapping_index(x, 109) for x in range(37, 44)]
+    check("Klippe hat Kacheln veraendert", previous_ != after)
+    cliffs = sum(1 for x in range(37, 44) for y in range(100, 118)
+                  if win.map.cell_type(x, y) in CLIFF)
+    check("Klippenzellen entstanden", cliffs > 20, f"{cliffs} Zellen")
+    check("Punkte sind nach dem Setzen leer", not win._cliffs_points)
     # Die Stuetzpunkte sind weg, aber die offenen Enden bleiben als Anker
     # sichtbar -- daran zeichnet man die Klippe weiter.
-    ebenen = win._paint_layers()
-    check("offene Enden als Anker gemerkt", len(ebenen.klippen_enden) == 2,
-          str(ebenen.klippen_enden))
-    anker = ebenen.offene_enden()
+    layers = win._paint_layers()
+    check("offene Enden als Anker gemerkt", len(layers.cliffs_ends) == 2,
+          str(layers.cliffs_ends))
+    anchor = layers.open_ends()
     check("Anker auch fuer vorhandene Klippen der Karte",
-          len(anker) > len(ebenen.klippen_enden), f"{len(anker)} Anker")
+          len(anchor) > len(layers.cliffs_ends), f"{len(anchor)} Anker")
     check("nur noch Ankerringe in der Vorschau",
-          len(win._klippen_items) == len(anker),
-          f"{len(win._klippen_items)} Elemente, {len(anker)} Anker")
+          len(win._cliffs_items) == len(anchor),
+          f"{len(win._cliffs_items)} Elemente, {len(anchor)} Anker")
     # Danebengeklickt muss der naechste Strich auf ein Ende einrasten.
-    win._terrain_strich_beginnen()
+    win._terrain_stroke_begin()
     win._terrain_stamp(43, 121)
-    win._terrain_strich_abschliessen()
+    win._terrain_stroke_finish()
     pump(app)
     check("Klick daneben rastet auf das Klippenende ein",
-          win._klippen_punkte == [(40, 118)], str(win._klippen_punkte))
+          win._cliffs_points == [(40, 118)], str(win._cliffs_points))
     # Der gemerkte, kachelgenaue Endpunkt gewinnt gegen den abgeleiteten Ring.
     # Der sitzt auf einem 3x3-Raster und kann naeher am Klick liegen; wer nur
     # den naechsten von beiden nimmt, rastet bis zu zwei Kacheln hinter dem
     # Wandende ein, und die Fortsetzung setzt am falschen Block an. Genau so war
     # es gebaut -- `min` sortiert nach Abstand und ignoriert die Reihenfolge der
     # Quellen, obwohl der Kommentar den Vorrang behauptete.
-    treffer = [ebenen.klippen_anker(40 + dx, 118 + dy)
+    hits = [layers.cliffs_anchor(40 + dx, 118 + dy)
                for dx, dy in ((0, 0), (2, 0), (0, 3), (3, 3), (-2, 2))]
     check("gemerktes Ende gewinnt gegen den abgeleiteten Ring",
-          all(t in ebenen.klippen_enden for t in treffer), str(treffer))
+          all(t in layers.cliffs_ends for t in hits), str(hits))
     # Ein schon gesetzter Punkt zieht den naechsten Klick nicht auf sich
     # zurueck -- sonst waere jede kurze Linie ein Punkt.
     check("gesetzter Punkt rastet nicht erneut ein",
-          ebenen.klippen_anker(41, 117, ausser=[(40, 118)]) != (40, 118),
-          str(ebenen.klippen_anker(41, 117, ausser=[(40, 118)])))
+          layers.cliffs_anchor(41, 117, except_=[(40, 118)]) != (40, 118),
+          str(layers.cliffs_anchor(41, 117, except_=[(40, 118)])))
     # Mitten auf eine Wand zielen. Einen dauerhaften Ring gibt es dort nicht --
     # das waeren auf cm04 1017 statt 51 -- aber der Klick rastet trotzdem ein,
     # und der Editor zeigt EINEN Ring unter dem Zeiger.
     # Ohne Stuetzpunkte -- mit einem gesetzten zeigt die Vorschau die
     # Baurichtung statt eines Rings.
-    win._klippen_verwerfen()
+    win._cliffs_discard()
     pump(app)
-    mitte = ebenen.klippen_anker(37, 109)
+    center = layers.cliffs_anchor(37, 109)
     check("Klick neben der Wandmitte rastet auf die Wand ein",
-          mitte is not None and win.map.cell_type(*mitte) in KLIPPE, str(mitte))
-    frei = next(((x, y) for y in range(3, win.map.height - 3, 7)
+          center is not None and win.map.cell_type(*center) in CLIFF, str(center))
+    free = next(((x, y) for y in range(3, win.map.height - 3, 7)
                  for x in range(3, win.map.width - 3, 7)
-                 if all(win.map.cell_type(px, py) not in KLIPPE
+                 if all(win.map.cell_type(px, py) not in CLIFF
                         for px in range(x - 3, x + 4)
                         for py in range(y - 3, y + 4))), None)
     check("ohne Klippe in Reichweite rastet nichts ein",
-          frei is not None and ebenen.klippen_anker(*frei) is None,
-          f"{frei} -> {ebenen.klippen_anker(*frei) if frei else '-'}")
+          free is not None and layers.cliffs_anchor(*free) is None,
+          f"{free} -> {layers.cliffs_anchor(*free) if free else '-'}")
     win._update_terrain_preview(37, 109)
     check("Zielring erscheint neben der Wandmitte",
           getattr(win, "_terrain_preview_item", None) is not None)
-    win._update_terrain_preview(*frei)
+    win._update_terrain_preview(*free)
     check("kein Zielring im freien Gelaende",
           getattr(win, "_terrain_preview_item", None) is None)
     win._clear_terrain_preview()
@@ -958,76 +958,76 @@ def check_terrain(win, app) -> None:
     import math
 
     from app import maplib as _ml
-    win._klippen_verwerfen()
-    win._terrain_strich_beginnen()
+    win._cliffs_discard()
+    win._terrain_stroke_begin()
     win._terrain_stamp(40, 60)
-    win._terrain_strich_abschliessen()
+    win._terrain_stroke_finish()
     pump(app)
-    check("erster Punkt gesetzt", len(win._klippen_punkte) == 1,
-          str(win._klippen_punkte))
+    check("erster Punkt gesetzt", len(win._cliffs_points) == 1,
+          str(win._cliffs_points))
     win._update_terrain_preview(53, 66)
     check("nach dem ersten Klick zeigt eine Linie die Baurichtung",
           isinstance(getattr(win, "_terrain_preview_item", None),
                      QGraphicsLineItem))
-    win._terrain_strich_beginnen()
+    win._terrain_stroke_begin()
     win._terrain_stamp(53, 66)          # 13 rechts, 6 runter -> nicht erlaubt
-    win._terrain_strich_abschliessen()
+    win._terrain_stroke_finish()
     pump(app)
-    zweiter = win._klippen_punkte[-1]
-    dx, dy = zweiter[0] - 40, zweiter[1] - 60
-    teiler = math.gcd(abs(dx), abs(dy)) or 1
+    second = win._cliffs_points[-1]
+    dx, dy = second[0] - 40, second[1] - 60
+    divider = math.gcd(abs(dx), abs(dy)) or 1
     # Erlaubt sind waagrecht, senkrecht, 45 Grad, 2:1, 3:1, 4:1 (OP2MappingLib,
     # `snap_cliff_point`); ein erlaubter Punkt rastet nicht weiter.
     # Allowed: flat, vertical, 45 degrees, 2:1, 3:1, 4:1; an allowed point stays.
-    neigung = sorted((abs(dx) // teiler, abs(dy) // teiler))
+    slope = sorted((abs(dx) // divider, abs(dy) // divider))
     check("der zweite Punkt rastet auf eine erlaubte Richtung",
-          neigung in ([0, 1], [1, 1], [1, 2], [1, 3], [1, 4])
-          and _ml.modul().snap_cliff_point(40, 60, *zweiter) == tuple(zweiter),
-          f"{win._klippen_punkte} -> dx={dx}, dy={dy}")
-    win._klippen_verwerfen()
+          slope in ([0, 1], [1, 1], [1, 2], [1, 3], [1, 4])
+          and _ml.module().snap_cliff_point(40, 60, *second) == tuple(second),
+          f"{win._cliffs_points} -> dx={dx}, dy={dy}")
+    win._cliffs_discard()
     win._clear_terrain_preview()
     pump(app)
-    win._klippen_verwerfen()
+    win._cliffs_discard()
     pump(app)
 
     # Auffahrt: Tiefland quer ueber die Wand malen schneidet sie -- OP2MappingLib
     # (close_cliff_cut) laesst beide Enden sauber auslaufen. Die Wandzellen
     # neben dem Schnitt bekommen neue Kacheln, die Wand weiter weg bleibt.
     # Ramp: painting lowland across the wall cuts it; both ends are closed.
-    if hasattr(_ml.modul().BlendMap, "close_cliff_cut"):
-        vor_schnitt = list(win.map.tiles)
-        war_klippe = {(x, y) for x in range(30, 50) for y in range(96, 122)
-                      if win.map.cell_type(x, y) in KLIPPE}
+    if hasattr(_ml.module().BlendMap, "close_cliff_cut"):
+        before_cut = list(win.map.tiles)
+        was_cliff = {(x, y) for x in range(30, 50) for y in range(96, 122)
+                      if win.map.cell_type(x, y) in CLIFF}
         n_undo = len(win._undo_stack)
         panel.set_brush("tief")
         panel.set_brush_size(3)
         pump(app)
-        win._terrain_strich_beginnen()
+        win._terrain_stroke_begin()
         for x in range(30, 50):
             win._terrain_stamp(x, 109)
-        win._terrain_strich_abschliessen()
+        win._terrain_stroke_finish()
         pump(app, 10)
 
-        def geaendert(y):
+        def was_changed(y):
             return sum(1 for x in range(30, 50)
-                       if win.map.tiles[win.map.tile_index(x, y)] != vor_schnitt[win.map.tile_index(x, y)])
-        nah = sum(geaendert(y) for y in (105, 106, 112, 113))
-        fern = sum(1 for x, y in war_klippe if (y <= 101 or y >= 117)
-                   and win.map.tiles[win.map.tile_index(x, y)] != vor_schnitt[win.map.tile_index(x, y)])
-        check("Schnitt durch die Wand schliesst die Enden", nah > 0, f"{nah} Zellen neben dem Schnitt")
-        check("Wand weiter weg bleibt stehen", fern == 0, f"{fern} Wandzellen")
+                       if win.map.tiles[win.map.tile_index(x, y)] != before_cut[win.map.tile_index(x, y)])
+        near = sum(was_changed(y) for y in (105, 106, 112, 113))
+        far = sum(1 for x, y in was_cliff if (y <= 101 or y >= 117)
+                   and win.map.tiles[win.map.tile_index(x, y)] != before_cut[win.map.tile_index(x, y)])
+        check("Schnitt durch die Wand schliesst die Enden", near > 0, f"{near} Zellen neben dem Schnitt")
+        check("Wand weiter weg bleibt stehen", far == 0, f"{far} Wandzellen")
         while len(win._undo_stack) > n_undo:
             win.undo()
             pump(app, 5)
-        check("Schnitt laesst sich rueckgaengig machen", list(win.map.tiles) == vor_schnitt)
+        check("Schnitt laesst sich rueckgaengig machen", list(win.map.tiles) == before_cut)
         panel.set_brush("klippe")
         pump(app)
     win.undo()
     pump(app, 30)
     check("Klippe laesst sich rueckgaengig machen",
-          [win.map.tile_mapping_index(x, 109) for x in range(37, 44)] == vorher)
+          [win.map.tile_mapping_index(x, 109) for x in range(37, 44)] == previous_)
     panel.set_brush("san")
-    check("Klippenfeld verschwindet wieder", not panel.klippen_box.isVisible())
+    check("Klippenfeld verschwindet wieder", not panel.cliffs_box.isVisible())
 
     # Pipette / eyedropper
     win._terrain_pick(70, 70)
@@ -1070,123 +1070,123 @@ def check_tile_palette(win, app) -> None:
     pump(app, 30)
     tp = win.terrain_panel
     tp.set_brush("mud")
-    tp.set_modus("kacheln")
+    tp.set_mode("kacheln")
     pump(app)
     pal = tp.palette
     check("Palette sichtbar, Malpinsel verborgen",
-          not pal.isHidden() and tp.mal_box.isHidden())
-    check("Erde gewaehlt -> Palette zeigt Erde", pal._familie == "mud", pal._familie)
-    alle = [pal.raster.item(i).data(Qt.UserRole) for i in range(pal.raster.count())]
+          not pal.isHidden() and tp.times_box.isHidden())
+    check("Erde gewaehlt -> Palette zeigt Erde", pal._family == "mud", pal._family)
+    all_items = [pal.raster.item(i).data(Qt.UserRole) for i in range(pal.raster.count())]
     check("Palette hat Gruppen und Einzelkacheln",
-          any(s.gruppe for s in alle) and any(not s.gruppe for s in alle), pal.anzahl.text())
-    check("Nur Erde in der Liste", all("mud" in s.familien for s in alle))
-    check("Erd-Uebergaenge dabei", any(s.art == "uebergang" for s in alle))
+          any(s.group_ for s in all_items) and any(not s.group_ for s in all_items), pal.num.text())
+    check("Nur Erde in der Liste", all("mud" in s.family_list for s in all_items))
+    check("Erd-Uebergaenge dabei", any(s.kind_name == "uebergang" for s in all_items))
     # Roehren und Lava kennt das Profil nicht -- sie duerfen nicht als Boden
     # erscheinen. #270 = Roehre auf Erde (well0002), #1000 = Lava (well0007).
-    from app.panels import kachel_palette as _kp
-    art_von = {s.kacheln[0]: s.art for s in _kp.katalog(win.map, win._paint_layers().tm)
-               if s.einzeln}
-    check("Roehren stehen unter Bauwerk", art_von.get(270) == "bauwerk", str(art_von.get(270)))
-    check("Lava steht unter Vulkan", art_von.get(1000) == "vulkan", str(art_von.get(1000)))
-    pal.sorte.setCurrentIndex(pal.sorte.findData("gruppen"))
-    pal.suche.setText("mudrock")
+    from app.panels import tile_palette as _kp
+    kind_from = {s.tile_list[0]: s.kind_name for s in _kp.catalog(win.map, win._paint_layers().tm)
+               if s.single}
+    check("Roehren stehen unter Bauwerk", kind_from.get(270) == "bauwerk", str(kind_from.get(270)))
+    check("Lava steht unter Vulkan", kind_from.get(1000) == "vulkan", str(kind_from.get(1000)))
+    pal.sort_.setCurrentIndex(pal.sort_.findData("gruppen"))
+    pal.search_.setText("mudrock")
     pump(app)
-    if check("Suche findet mudrock-Gruppen", pal.raster.count() > 0, pal.anzahl.text()):
+    if check("Suche findet mudrock-Gruppen", pal.raster.count() > 0, pal.num.text()):
         pal.raster.setCurrentRow(0)
         pump(app)
-        st = tp.kachel_stempel()
+        st = tp.tile_stamp()
         x, y = 150, 150
-        vorher = list(win.map.tiles)
+        previous_ = list(win.map.tiles)
         n_undo = len(win._undo_stack)
-        win._terrain_strich_beginnen()
+        win._terrain_stroke_begin()
         win._terrain_stamp(x, y)
-        win._terrain_strich_abschliessen()
+        win._terrain_stroke_finish()
         pump(app)
-        x0, y0 = x - (st.breite - 1) // 2, y - (st.hoehe - 1) // 2
+        x0, y0 = x - (st.width_ - 1) // 2, y - (st.height_ - 1) // 2
         check("Gruppe am Stueck gesetzt",
-              all(win.map.tile_mapping_index(x0 + dx, y0 + dy) == st.kachel(dx, dy)
-                  for dy in range(st.hoehe) for dx in range(st.breite)))
+              all(win.map.tile_mapping_index(x0 + dx, y0 + dy) == st.tile(dx, dy)
+                  for dy in range(st.height_) for dx in range(st.width_)))
         check("Ein Rueckgaengig-Eintrag", len(win._undo_stack) == n_undo + 1)
         win._terrain_pick(x0, y0)
         pump(app)
         check("Rechtsklick nimmt die Kachel auf",
-              tp.kachel_stempel() is not None and tp.kachel_stempel().kacheln[0] == st.kachel(0, 0))
+              tp.tile_stamp() is not None and tp.tile_stamp().tile_list[0] == st.tile(0, 0))
         win.undo()
         pump(app)
-        check("Rueckgaengig stellt die Karte wieder her", list(win.map.tiles) == vorher)
-    pal.suche.clear()
-    pal.sorte.setCurrentIndex(0)
-    check_pakete(win, app, tp, pal)
-    tp.set_modus("malen")
+        check("Rueckgaengig stellt die Karte wieder her", list(win.map.tiles) == previous_)
+    pal.search_.clear()
+    pal.sort_.setCurrentIndex(0)
+    check_packages(win, app, tp, pal)
+    tp.set_mode("malen")
     pump(app)
-    check("Zurueck im Malmodus", not tp.mal_box.isHidden())
+    check("Zurueck im Malmodus", not tp.times_box.isHidden())
 
 
-def check_pakete(win, app, tp, pal) -> None:
+def check_packages(win, app, tp, pal) -> None:
     """Detail-Pakete: vorhanden, setzen nur Details, eigenes Paket speichern."""
-    import pakete
+    import packages
     from PySide6.QtWidgets import QInputDialog
-    pal.set_familie("alle")
-    pal.sorte.setCurrentIndex(pal.sorte.findData("pakete"))
+    pal.set_family("alle")
+    pal.sort_.setCurrentIndex(pal.sort_.findData("pakete"))
     pump(app)
-    alle = [pal.raster.item(i).data(Qt.UserRole) for i in range(pal.raster.count())]
-    if not check("Pakete aus den Originalen in der Palette", len(alle) >= 20, pal.anzahl.text()):
+    all_items = [pal.raster.item(i).data(Qt.UserRole) for i in range(pal.raster.count())]
+    if not check("Pakete aus den Originalen in der Palette", len(all_items) >= 20, pal.num.text()):
         return
-    paket = next(s for s in alle if s.paket is not None and s.paket.art == "wrack")
-    pal.raster.setCurrentRow(alle.index(paket))
+    package = next(s for s in all_items if s.package is not None and s.package.kind_name == "wrack")
+    pal.raster.setCurrentRow(all_items.index(package))
     pump(app)
     x, y = 90, 90
-    vorher = list(win.map.tiles)
-    win._terrain_strich_beginnen()
+    previous_ = list(win.map.tiles)
+    win._terrain_stroke_begin()
     win._terrain_stamp(x, y)
-    win._terrain_strich_abschliessen()
+    win._terrain_stroke_finish()
     pump(app)
-    x0, y0 = x - (paket.breite - 1) // 2, y - (paket.hoehe - 1) // 2
-    r = paket.paket.raster()
+    x0, y0 = x - (package.width_ - 1) // 2, y - (package.height_ - 1) // 2
+    r = package.package.raster()
     details_ok = all(win.map.tile_mapping_index(x0 + dx, y0 + dy) == k
-                     for dx, dy, k in paket.paket.teile)
-    boden_ok = all(win.map.tiles[win.map.tile_index(x0 + dx, y0 + dy)]
-                   == vorher[win.map.tile_index(x0 + dx, y0 + dy)]
-                   for dy in range(paket.hoehe) for dx in range(paket.breite) if r[dy, dx] < 0)
+                     for dx, dy, k in package.package.parts)
+    ground_ok = all(win.map.tiles[win.map.tile_index(x0 + dx, y0 + dy)]
+                   == previous_[win.map.tile_index(x0 + dx, y0 + dy)]
+                   for dy in range(package.height_) for dx in range(package.width_) if r[dy, dx] < 0)
     check("Paket setzt seine Details", details_ok)
-    check("Paket laesst den Boden dazwischen stehen", boden_ok)
+    check("Paket laesst den Boden dazwischen stehen", ground_ok)
     # Eigenes Paket aus dem Bereich speichern
-    pfad = pakete._eigene_pfad()
-    gab_es = pfad.exists()
-    alt_inhalt = pfad.read_text("utf-8") if gab_es else None
+    file_path = packages._own_path()
+    existed = file_path.exists()
+    old_content = file_path.read_text("utf-8") if existed else None
     orig = QInputDialog.getText
     QInputDialog.getText = staticmethod(lambda *a, **k: ("Smoke-Paket", True))
     try:
-        pal.paket_btn.setChecked(True)
-        win._terrain_strich_beginnen()
+        pal.package_btn.setChecked(True)
+        win._terrain_stroke_begin()
         win._terrain_stamp(x0 - 1, y0 - 1)
-        win._terrain_stamp(x0 + paket.breite, y0 + paket.hoehe)
-        win._terrain_strich_abschliessen()
+        win._terrain_stamp(x0 + package.width_, y0 + package.height_)
+        win._terrain_stroke_finish()
         pump(app)
     finally:
         QInputDialog.getText = orig
-    eigene = [p for p in pakete.laden() if p.eigen and p.name == "Smoke-Paket"]
-    check("Bereich als Paket gespeichert", len(eigene) == 1)
-    if eigene:
+    own_list = [p for p in packages.load_data() if p.own_ and p.name == "Smoke-Paket"]
+    check("Bereich als Paket gespeichert", len(own_list) == 1)
+    if own_list:
         # Im Rahmen koennen auch schon vorhandene Details der Karte liegen --
         # die gesetzten muessen aber alle drin sein.
         from collections import Counter
-        gespeichert = Counter(k for _, _, k in eigene[0].teile)
-        gesetzt = Counter(k for _, _, k in paket.paket.teile)
+        saved = Counter(k for _, _, k in own_list[0].parts)
+        is_set = Counter(k for _, _, k in package.package.parts)
         check("Gespeichertes Paket enthaelt die gesetzten Details",
-              not (gesetzt - gespeichert), f"{len(eigene[0].teile)} / {len(paket.paket.teile)}")
-        sel = pal.stempel()
+              not (is_set - saved), f"{len(own_list[0].parts)} / {len(package.package.parts)}")
+        sel = pal.stamp()
         check("Neues Paket ist in der Palette gewaehlt", sel is not None and sel.name == "Smoke-Paket")
-    check("Rahmenmodus danach aus", not pal.paket_btn.isChecked())
-    pakete.eigenes_loeschen("Smoke-Paket")
-    if not gab_es:
-        pfad.unlink(missing_ok=True)
-    elif alt_inhalt is not None:
-        pfad.write_text(alt_inhalt, "utf-8")
-    pal.neu_laden()
+    check("Rahmenmodus danach aus", not pal.package_btn.isChecked())
+    packages.own_delete("Smoke-Paket")
+    if not existed:
+        file_path.unlink(missing_ok=True)
+    elif old_content is not None:
+        file_path.write_text(old_content, "utf-8")
+    pal.new_load()
     win.undo()
     pump(app)
-    pal.sorte.setCurrentIndex(0)
+    pal.sort_.setCurrentIndex(0)
 
 
 def check_terrain_strokes(win, app) -> None:
@@ -1201,7 +1201,7 @@ def check_terrain_strokes(win, app) -> None:
     from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
     from PySide6.QtGui import QMouseEvent
 
-    win._modus_setzen("map")
+    win._mode_set("map")
     pump(app, 40)
     panel = win.terrain_panel
     panel.set_brush("mud")
@@ -1277,7 +1277,7 @@ def check_new_map(win, app) -> None:
 
     # Vulkane: Lavafelder gehoeren zur Karte, NICHT zu einem Trigger.
     # Volcanoes: lava fields belong to the map, NOT to a trigger.
-    trigger_vorher = len(win.triggers)
+    trigger_before = len(win.triggers)
     win.new_generated_map()
     pump(app, 20)
     panel2 = win.newmap_panel
@@ -1290,8 +1290,8 @@ def check_new_map(win, app) -> None:
     pump(app, 20)
     check("Vulkan gesetzt", len(win.volcano_points) == 1, str(len(win.volcano_points)))
     check("Lavafelder gefuellt", len(win.lava_fields) > 100, f"{len(win.lava_fields)} Kacheln")
-    check("KEIN Ausbruch-Trigger angelegt", len(win.triggers) == trigger_vorher,
-          f"{trigger_vorher} -> {len(win.triggers)}")
+    check("KEIN Ausbruch-Trigger angelegt", len(win.triggers) == trigger_before,
+          f"{trigger_before} -> {len(win.triggers)}")
     from codegen import generate_levelmain
     cpp = generate_levelmain(win.build_mission())
     check("SetLavaPossible steht im erzeugten Code",
@@ -1305,29 +1305,29 @@ def check_new_map(win, app) -> None:
     check("Lavafeld-Malmodus aktiv", win.view.lava_paint_enabled)
     check("Malmodus laedt die vorhandenen Felder",
           len(win._lava_paint_set) == len(win.lava_fields))
-    vorher = len(win.lava_fields)
+    previous_ = len(win.lava_fields)
     # Freie Stelle suchen statt (20,20) zu raten: liegt dort schon Lava --
     # das haengt davon ab, wo der Vulkan gelandet ist --, waechst die Zahl
     # nicht und der Test schlaegt scheinbar zufaellig fehl.
     # Look for a free spot instead of guessing (20,20): if lava is already
     # there -- which depends on where the volcano landed -- the count does not
     # grow and the test fails seemingly at random.
-    frei = next(((x, y) for y in range(4, win.map.height - 4)
+    free = next(((x, y) for y in range(4, win.map.height - 4)
                  for x in range(4, win.map.width - 4)
                  if (x, y) not in win._lava_paint_set), None)
-    if not check("freie Stelle zum Malen gefunden", frei is not None):
+    if not check("freie Stelle zum Malen gefunden", free is not None):
         return
-    win._lava_stamp(frei[0], frei[1], add=True)
+    win._lava_stamp(free[0], free[1], add=True)
     win._end_lava_paint()
     pump(app, 10)
-    check("gemalte Kacheln landen in den Lavafeldern", len(win.lava_fields) > vorher,
-          f"{vorher} -> {len(win.lava_fields)}")
+    check("gemalte Kacheln landen in den Lavafeldern", len(win.lava_fields) > previous_,
+          f"{previous_} -> {len(win.lava_fields)}")
     check("Malmodus beendet", not win.view.lava_paint_enabled)
     check("Karte laesst sich schreiben", win.terrain_map_bytes() is not None)
     check("Objekte der Mission ueberlebten den Kartenwechsel", isinstance(win.objects, list))
 
 
-def check_new_map_vorlagen(win, app) -> None:
+def check_new_map_templates(win, app) -> None:
     """Jede Vorlage in 64, 128 und 256 ueber das Panel; gelernt mit Fortschritt und Abbruch.
 
     Every template in 64, 128 and 256 through the panel; learned with progress
@@ -1340,60 +1340,60 @@ def check_new_map_vorlagen(win, app) -> None:
     panel = win.newmap_panel
     if not check("Karten-Panel fuer die Vorlagen", panel is not None):
         return
-    groessen = {(64, 64): None, (128, 128): None, (256, 256): None}
+    sizes = {(64, 64): None, (128, 128): None, (256, 256): None}
     for i in range(panel.size_combo.count()):
-        if panel.size_combo.itemData(i) in groessen:
-            groessen[panel.size_combo.itemData(i)] = i
+        if panel.size_combo.itemData(i) in sizes:
+            sizes[panel.size_combo.itemData(i)] = i
 
-    def warten(sekunden=120):
-        ende = time.time() + sekunden
-        while panel._worker is not None and time.time() < ende:
+    def wait_(seconds=120):
+        end_part = time.time() + seconds
+        while panel._worker is not None and time.time() < end_part:
             pump(app, 5)
             time.sleep(0.02)
         pump(app, 10)
         return panel._worker is None
 
     for k in range(panel.template.count()):
-        vorlage = panel.template.itemData(k)
+        template = panel.template.itemData(k)
         panel.template.setCurrentIndex(k)
         pump(app, 5)
-        for (w, h), idx in groessen.items():
+        for (w, h), idx in sizes.items():
             panel._timer.stop()
             panel.size_combo.setCurrentIndex(idx)
             panel._timer.stop()
             panel._result = None
-            warten()                    # eine geplante Rechnung zu Ende laufen lassen
+            wait_()                    # eine geplante Rechnung zu Ende laufen lassen
             panel._timer.stop()
             panel._result = None
-            stand = []
-            if panel._ist_netz():
-                panel.netz_balken.valueChanged.connect(stand.append)
+            state = []
+            if panel._is_net():
+                panel.net_bar.valueChanged.connect(state.append)
             panel._regenerate()
-            fertig = warten()
-            if panel._ist_netz():
-                panel.netz_balken.valueChanged.disconnect(stand.append)
+            done = wait_()
+            if panel._is_net():
+                panel.net_bar.valueChanged.disconnect(state.append)
             gen = panel.generated()
-            check(f"Panel: {vorlage} {w}x{h}", fertig and gen is not None
+            check(f"Panel: {template} {w}x{h}", done and gen is not None
                   and gen.tiles.shape == (h, w) and win.map.width == w,
                   repr(panel.stats.text())[:120])
-            if panel._ist_netz():
-                check(f"Panel: {vorlage} {w}x{h} Fortschrittsbalken bis 100",
-                      stand and max(stand) == 100, f"{len(stand)} Stufen")
+            if panel._is_net():
+                check(f"Panel: {template} {w}x{h} Fortschrittsbalken bis 100",
+                      state and max(state) == 100, f"{len(state)} Stufen")
     # Abbruch: gelernte Vorlage starten und gleich stoppen.
     # Cancel: start the learned template and stop it right away.
-    if maplib.gelernt_verfuegbar():
+    if maplib.learned_available():
         panel.template.setCurrentIndex(panel.template.findData("netz"))
         panel._timer.stop()
-        panel.size_combo.setCurrentIndex(groessen[(256, 256)])
+        panel.size_combo.setCurrentIndex(sizes[(256, 256)])
         panel._timer.stop()
         panel._result = None
-        warten()
+        wait_()
         panel._timer.stop()
         panel._regenerate()
         pump(app, 5)
-        check("Panel: Stopp-Knopf waehrend der Rechnung frei", panel.netz_stop.isEnabled())
-        panel._netz_abbrechen()
-        warten(30)
+        check("Panel: Stopp-Knopf waehrend der Rechnung frei", panel.net_stop.isEnabled())
+        panel._net_cancel()
+        wait_(30)
         check("Panel: Abbruch beendet die Rechnung ohne Karte",
               panel._worker is None and panel._result is None
               and panel.stats.text() == _tr("newmap.netz_abgebrochen"),
@@ -1402,7 +1402,7 @@ def check_new_map_vorlagen(win, app) -> None:
     pump(app, 20)
 
 
-def check_grobe_karte(win, app) -> None:
+def check_coarse_map(win, app) -> None:
     """Grobe Karte (editor#19): Skizze in der grossen Ansicht, waehrend die
     fertige Karte rechnet; Ersetzen, Abbruch und Groessenwechsel sauber. Die
     Karte wird aus genau dieser Skizze gemalt (editor#25), bitgleich.
@@ -1413,7 +1413,7 @@ def check_grobe_karte(win, app) -> None:
     import numpy as np
     from app import maplib
     from app.common import SCENE_TILE
-    if not maplib.gelernt_verfuegbar():
+    if not maplib.learned_available():
         print("  (grobe Karte uebersprungen: kein gelernter Generator)")
         return
     win.new_generated_map()
@@ -1423,37 +1423,37 @@ def check_grobe_karte(win, app) -> None:
         return
     idx = {panel.size_combo.itemData(i): i for i in range(panel.size_combo.count())}
 
-    def warten(bedingung, sekunden=180):
-        ende = time.time() + sekunden
-        while not bedingung() and time.time() < ende:
+    def wait_(cond_, seconds=180):
+        end_part = time.time() + seconds
+        while not cond_() and time.time() < end_part:
             pump(app, 3)
             time.sleep(0.01)
         pump(app, 5)
-        return bedingung()
+        return cond_()
 
-    def rechnen(seed, groesse=(128, 128)):
+    def compute(seed, size=(128, 128)):
         """Neue Rechnung starten (ohne Timer) und auf die grobe Karte warten."""
         panel._timer.stop()
-        panel.size_combo.setCurrentIndex(idx[groesse])
+        panel.size_combo.setCurrentIndex(idx[size])
         panel.seed.setValue(seed)
         panel._timer.stop()
         panel._regenerate()
-        return warten(lambda: win.grobe_karte_aktiv() or panel._worker is None)
+        return wait_(lambda: win.coarse_map_active() or panel._worker is None)
 
     panel.template.setCurrentIndex(panel.template.findData("netz"))
     panel._timer.stop()
-    warten(lambda: panel._worker is None)
-    rechnen(4711)
-    warten(lambda: panel._worker is None)
+    wait_(lambda: panel._worker is None)
+    compute(4711)
+    wait_(lambda: panel._worker is None)
     check("Grobe Karte: erste Karte fertig, keine Vorschau mehr",
-          panel._result is not None and not win.grobe_karte_aktiv())
-    karte1 = win.map.to_bytes()
+          panel._result is not None and not win.coarse_map_active())
+    map1 = win.map.to_bytes()
     undo1 = len(win._undo_stack or [])
 
     # 1) Ersetzen: grobe Karte erscheint, die Karte selbst bleibt unberuehrt.
-    zu_sehen = rechnen(4712)
-    check("Grobe Karte: erscheint vor der fertigen Karte", zu_sehen and win.grobe_karte_aktiv())
-    gk = win._grobe_karte or {}
+    to_see = compute(4712)
+    check("Grobe Karte: erscheint vor der fertigen Karte", to_see and win.coarse_map_active())
+    gk = win._coarse_map or {}
     item = gk.get("item")
     check("Grobe Karte: deckt die ganze Karte ab",
           item is not None and abs(item.sceneBoundingRect().width() - 128 * SCENE_TILE) < 1
@@ -1461,78 +1461,78 @@ def check_grobe_karte(win, app) -> None:
           repr(item.sceneBoundingRect() if item is not None else None))
     check("Grobe Karte: alte Karte ausgeblendet",
           win._map_item is not None and not win._map_item.isVisible())
-    check("Grobe Karte: Karte darunter unveraendert", win.map.to_bytes() == karte1)
+    check("Grobe Karte: Karte darunter unveraendert", win.map.to_bytes() == map1)
     check("Grobe Karte: Uebernehmen gesperrt", not panel.keep_btn.isEnabled())
     check("Grobe Karte: Fortschritt im Text", "%" in panel.stats.text(), repr(panel.stats.text()))
     win._terrain_stamp(10, 10)          # muss abgewiesen werden / must be refused
-    check("Grobe Karte: Gelaende malen gesperrt", win.map.to_bytes() == karte1)
+    check("Grobe Karte: Gelaende malen gesperrt", win.map.to_bytes() == map1)
     win.view.resetTransform()
     win.view.scale(3.0, 3.0)
     win.view.centerOn(40 * SCENE_TILE, 50 * SCENE_TILE)
     zoom = win.view.transform().m11()
-    warten(lambda: panel._worker is None)
-    karte2 = win.map.to_bytes()
+    wait_(lambda: panel._worker is None)
+    map2 = win.map.to_bytes()
     check("Grobe Karte: durch die fertige ersetzt",
-          not win.grobe_karte_aktiv() and karte2 != karte1 and panel._result is not None
+          not win.coarse_map_active() and map2 != map1 and panel._result is not None
           and win._map_item is not None and win._map_item.isVisible())
     check("Grobe Karte: Ausschnitt bleibt beim Ersetzen",
           abs(win.view.transform().m11() - zoom) < 1e-6, f"{win.view.transform().m11()} / {zoom}")
     check("Grobe Karte: Rueckgaengig-Verlauf unberuehrt", len(win._undo_stack or []) == undo1)
 
     # 2) Abbruch: grobe Karte weg, die Karte davor wieder sichtbar.
-    rechnen(4713)
-    check("Grobe Karte: vor dem Abbruch sichtbar", win.grobe_karte_aktiv())
-    panel._netz_abbrechen()
-    warten(lambda: panel._worker is None, 60)
+    compute(4713)
+    check("Grobe Karte: vor dem Abbruch sichtbar", win.coarse_map_active())
+    panel._net_cancel()
+    wait_(lambda: panel._worker is None, 60)
     check("Grobe Karte: Abbruch stellt die Karte davor wieder her",
-          not win.grobe_karte_aktiv() and win.map.to_bytes() == karte2
+          not win.coarse_map_active() and win.map.to_bytes() == map2
           and win._map_item.isVisible(), repr(panel.stats.text()))
 
     # 2b) Neustart nach dem Abbruch (editor#25): dieselbe Skizze wird weiter-
     # verwendet, die Bibliothek malt daraus; Karte = direkt erzeugte Karte.
     # Restart after cancel reuses the sketch; the map equals the direct one.
-    alte_skizze = panel._skizze[1] if panel._skizze else None
+    old_sketch = panel._sketch[1] if panel._sketch else None
     check("Aus Skizze: Skizze aufgehoben (Bibliothek malt daraus)",
-          alte_skizze is not None and alte_skizze.gelernt is not None
-          and alte_skizze.stufe == "schnell")
+          old_sketch is not None and old_sketch.learned is not None
+          and old_sketch.level_ == "schnell")
     panel._timer.stop()
     panel._regenerate()
     check("Aus Skizze: Neustart nimmt die Skizze von vorher",
-          panel._worker is not None and panel._worker.skizze is alte_skizze)
-    warten(lambda: panel._worker is None)
-    direkt = maplib.generieren_gelernt(panel.params(), "schnell", 0)
+          panel._worker is not None and panel._worker.sketch_ is old_sketch)
+    wait_(lambda: panel._worker is None)
+    direct = maplib.generate_map_learned(panel.params(), "schnell", 0)
     check("Aus Skizze: fertige Karte = direkt erzeugte Karte (bitgleich)",
-          panel._result is not None and np.array_equal(panel._result.tiles, direkt.tiles)
-          and not win.grobe_karte_aktiv())
-    karte3 = win.map.to_bytes()
+          panel._result is not None and np.array_equal(panel._result.tiles, direct.tiles)
+          and not win.coarse_map_active())
+    map3 = win.map.to_bytes()
     # 2c) "Gut erzeugen" fuer dieselbe Karte: eigene Skizze (float-Netze), keine
     # grobe Karte darueber, Karte = direkt mit "gut".
     # "Good" for the same map: its own float sketch, no rough map on top.
-    panel._netz_start("gut")
+    panel._net_start("gut")
     check("Aus Skizze: gut rechnet eine eigene Skizze",
-          panel._worker is not None and panel._worker.skizze is None)
-    warten(lambda: panel._worker is None)
-    direkt_gut = maplib.generieren_gelernt(panel.params(), "gut", 0)
+          panel._worker is not None and panel._worker.sketch_ is None)
+    wait_(lambda: panel._worker is None)
+    direct_good = maplib.generate_map_learned(panel.params(), "gut", 0)
     check("Aus Skizze: gut = direkt erzeugte Karte (bitgleich)",
-          panel._result is not None and np.array_equal(panel._result.tiles, direkt_gut.tiles)
-          and panel._skizze[1].stufe == "gut" and win.map.to_bytes() != karte3)
+          panel._result is not None and np.array_equal(panel._result.tiles, direct_good.tiles)
+          and panel._sketch[1].level_ == "gut" and win.map.to_bytes() != map3)
 
     # 3) Andere Groesse, dann Abbruch: Szene wieder auf Kartengroesse.
-    rechnen(4714, (256, 256))
-    gross = win.scene.sceneRect().width()
-    panel._netz_abbrechen()
-    warten(lambda: panel._worker is None, 60)
+    compute(4714, (256, 256))
+    large = win.scene.sceneRect().width()
+    panel._net_cancel()
+    wait_(lambda: panel._worker is None, 60)
     check("Grobe Karte: Groessenwechsel und zurueck",
-          abs(gross - 256 * SCENE_TILE) < 1
+          abs(large - 256 * SCENE_TILE) < 1
           and abs(win.scene.sceneRect().width() - win.map.width * SCENE_TILE) < 1
-          and win.map.width == 128, f"{gross} / {win.scene.sceneRect().width()}")
+          and win.map.width == 128, f"{large} / {win.scene.sceneRect().width()}")
 
     # 4) Verwerfen waehrend der Rechnung: nichts bleibt liegen.
-    rechnen(4715)
+    compute(4715)
     panel.discard()
     pump(app, 20)
     check("Grobe Karte: Verwerfen raeumt auf",
-          win.newmap_panel is None and not win.grobe_karte_aktiv())
+          win.newmap_panel is None and not win.coarse_map_active())
 
 
 def check_terrain_save(win, app) -> None:
@@ -1596,24 +1596,24 @@ def check_status_and_overview(win, app) -> None:
 def check_techtree(win, app) -> None:
     """Modus Tech Tree: Baum statt Karte, waehlen, + anlegen, Werte-Tabelle."""
     import techtree_model as tm
-    win._modus_setzen("techtree")
+    win._mode_set("techtree")
     pump(app)
-    w = win._techtree_seite
+    w = win._techtree_side
     check("Tech Tree ersetzt die Karte", w is not None and w.isVisible()
           and not win.view.isVisible() and not win._mission_dock.isVisible())
     check("Forschungsbaum hat Karten", len(w.tree.cards) > 50, str(len(w.tree.cards)))
-    erste = min(w.tree.cards)
-    w.select(erste)
+    first_ = min(w.tree.cards)
+    w.select(first_)
     pump(app)
-    check("Auswahl fuellt das Feld links", w.form.tech is not None and w.form.tech.id == erste)
+    check("Auswahl fuellt das Feld links", w.form.tech is not None and w.form.tech.id == first_)
     n = len(w.tf.techs)
-    w.tree.plusClicked.emit(erste)
+    w.tree.plusClicked.emit(first_)
     pump(app)
-    neu = w.form.tech
-    check("+ legt ein Folgethema an", len(w.tf.techs) == n + 1 and neu.requires == [erste])
+    new_value = w.form.tech
+    check("+ legt ein Folgethema an", len(w.tf.techs) == n + 1 and new_value.requires == [first_])
     w.form._prop_add()
     pump(app)
-    check("Werteaenderung angelegt", len(neu.props) == 1 and w.form.table.rowCount() == 1)
+    check("Werteaenderung angelegt", len(new_value.props) == 1 and w.form.table.rowCount() == 1)
     w.form.name_edit.setText("x" * 10)
     pump(app)
     check("Restzeichen angezeigt", str(tm.MAX_NAME - 10) in w.form.name_count.text())
@@ -1623,29 +1623,29 @@ def check_techtree(win, app) -> None:
     import tempfile
     from app.common import TECHS_DIR
     original = (TECHS_DIR / "multitek.txt").read_bytes()
-    alt_ordner, alt_baum = win.mission_folder, win.tech_tree
+    old_folder, old_tree = win.mission_folder, win.tech_tree
     with tempfile.TemporaryDirectory() as tmp:
-        ordner = Path(tmp) / "Testprojekt"
-        check("Projekt speichern ok", win._save_to_folder(ordner))
+        folder_ = Path(tmp) / "Testprojekt"
+        check("Projekt speichern ok", win._save_to_folder(folder_))
         name = win.tech_tree
-        datei = ordner / name
-        check("Eigener Forschungsbaum im Projekt", datei.is_file()
+        file_ = folder_ / name
+        check("Eigener Forschungsbaum im Projekt", file_.is_file()
               and name.lower() not in ("multitek.txt", "edentek.txt", "ply_tek.txt"), name)
-        gelesen = tm.load(datei) if datei.is_file() else None
-        check("Aenderung im Projekt-Baum", gelesen is not None and gelesen.get(neu.id) is not None)
-        check("mission.cpp nennt den eigenen Baum", name in (ordner / "mission.cpp").read_text())
-        proj = json.loads((ordner / "mission.op2proj").read_text(encoding="utf-8"))
+        read = tm.load(file_) if file_.is_file() else None
+        check("Aenderung im Projekt-Baum", read is not None and read.get(new_value.id) is not None)
+        check("mission.cpp nennt den eigenen Baum", name in (folder_ / "mission.cpp").read_text())
+        proj = json.loads((folder_ / "mission.op2proj").read_text(encoding="utf-8"))
         check("Projektdatei nennt den eigenen Baum", proj.get("tech_tree") == name)
         check("Original-Baum unveraendert", (TECHS_DIR / "multitek.txt").read_bytes() == original)
-        check("Seite zeigt auf die Projektdatei", w.tf.path == datei and not w.tf.changed())
-    win.mission_folder, win.tech_tree = alt_ordner, alt_baum
+        check("Seite zeigt auf die Projektdatei", w.tf.path == file_ and not w.tf.changed())
+    win.mission_folder, win.tech_tree = old_folder, old_tree
     try:
         import appconfig
         appconfig.set_last_mission("")
     except Exception:
         pass
     w.open_path(TECHS_DIR / "multitek.txt")
-    win._modus_setzen("mission")
+    win._mode_set("mission")
     pump(app)
     check("Zurueck zur Mission zeigt die Karte", win.view.isVisible()
           and win._mission_dock.isVisible() and not w.isVisible())
@@ -1679,11 +1679,11 @@ def run_checks(win, app) -> None:
     check_terrain(win, app)
     check_terrain_strokes(win, app)
     check_tile_palette(win, app)
-    win._modus_setzen("mission")
+    win._mode_set("mission")
     check_mission_layout(win, app)
     check_new_map(win, app)
-    check_new_map_vorlagen(win, app)
-    check_grobe_karte(win, app)
+    check_new_map_templates(win, app)
+    check_coarse_map(win, app)
     check_terrain_save(win, app)
     check_status_and_overview(win, app)
     check_techtree(win, app)

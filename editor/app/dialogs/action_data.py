@@ -158,33 +158,33 @@ def unit_commands_for(map_id: str) -> list[tuple[str, str]]:
 # Loop levels: the same names the code generator uses.
 # ---------------------------------------------------------------------------
 
-def schleifen_var(tiefe: int) -> str:
-    return "unit" if tiefe <= 1 else f"unit{tiefe}"
+def loops_var(depth: int) -> str:
+    return "unit" if depth <= 1 else f"unit{depth}"
 
 
-def schleifen_ref_name(ref: str, tiefe: int) -> str | None:
+def loops_ref_name(ref: str, depth: int) -> str | None:
     """"<loop>"/"<loop:outer>" -> Variablenname an dieser Stelle, None ausserhalb."""
-    if tiefe < 1:
+    if depth < 1:
         return None
-    if ref == "<loop:outer>" and tiefe >= 2:
-        return schleifen_var(tiefe - 1)
-    return schleifen_var(tiefe)
+    if ref == "<loop:outer>" and depth >= 2:
+        return loops_var(depth - 1)
+    return loops_var(depth)
 
 
-def schleifen_ref_text(ref: str, tiefe) -> str:
+def loops_ref_text(ref: str, depth) -> str:
     """Beschriftung fuer die Auswahl "aktuelle/aeussere Schleife" mit dem
     konkreten Namen, z.B. "Schleifen-Einheit unit2 (aktuelle Schleife)"."""
-    schl = "action_editor.loop_ref_current" if ref == "<loop>" else "action_editor.loop_ref_outer"
-    if tiefe is None:
-        return tr(schl)
-    name = schleifen_ref_name(ref, tiefe)
+    item_key = "action_editor.loop_ref_current" if ref == "<loop>" else "action_editor.loop_ref_outer"
+    if depth is None:
+        return tr(item_key)
+    name = loops_ref_name(ref, depth)
     if name is None:
-        return tr(schl) + "  ⚠ " + tr("action_editor.loop_none_here")
-    if ref == "<loop:outer>" and tiefe < 2:
-        return tr(schl) + f" → {name}  (" + tr("action_editor.loop_outer_is_current") + ")"
-    return tr(schl) + f" → {name}"
+        return tr(item_key) + "  ⚠ " + tr("action_editor.loop_none_here")
+    if ref == "<loop:outer>" and depth < 2:
+        return tr(item_key) + f" → {name}  (" + tr("action_editor.loop_outer_is_current") + ")"
+    return tr(item_key) + f" → {name}"
 
 
-def zaehler_var(ebene: int) -> str:
+def counter_var(layer: int) -> str:
     """Zaehler der N-mal-Schleife je Ebene: i, i2, i3 (wie im Codegenerator)."""
-    return "i" if ebene <= 1 else f"i{ebene}"
+    return "i" if layer <= 1 else f"i{layer}"

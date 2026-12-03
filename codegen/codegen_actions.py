@@ -44,9 +44,9 @@ def _loop_var(depth: int) -> str:
     return "unit" if depth <= 1 else f"unit{depth}"
 
 
-def _count_var(ebene: int) -> str:
+def _count_var(layer: int) -> str:
     """Zaehler der N-mal-Schleife: i, i2, i3 ... (wie unit, unit2 ...)."""
-    return "i" if ebene <= 1 else f"i{ebene}"
+    return "i" if layer <= 1 else f"i{layer}"
 
 
 def _resolve_loop_ref(ref: str, depth: int) -> str | None:
@@ -201,11 +201,11 @@ def _emit_action_body(action: TriggerAction, indent: str, ctx: dict, depth: int 
     k = action.kind
     emitter = _EMITTER.get(k)
     if emitter is None:
-        return _unbekannt(indent, k)
+        return _unknown(indent, k)
     return emitter(action, indent, ctx, depth, k)
 
 
-def _unbekannt(indent: str, k: str) -> list[str]:
+def _unknown(indent: str, k: str) -> list[str]:
     return [f"{indent}// TODO(editor) unsupported action kind: {k}"]
 
 
@@ -417,14 +417,14 @@ def _emit_action(action: TriggerAction, indent: str, ctx: dict, depth: int = 0) 
         # Verzweigung nach Schwierigkeitsgrad des Spielers 0 (wie `diff`).
         # Branch on player 0's difficulty (same source as `diff`).
         out = list(_comment_lines)
-        zweige = [("2", action.hard_actions), ("1", action.normal_actions), ("0", action.easy_actions)]
-        zweige = [(k, liste) for k, liste in zweige if liste]
-        if not zweige:
+        branches = [("2", action.hard_actions), ("1", action.normal_actions), ("0", action.easy_actions)]
+        branches = [(k, item_list) for k, item_list in branches if item_list]
+        if not branches:
             return out
         out.append(f"{indent}switch (Player[0].Difficulty()) {{")
-        for k, liste in zweige:
+        for k, item_list in branches:
             out.append(f"{indent}    case {k}: {{")
-            for child in liste:
+            for child in item_list:
                 out.extend(_emit_action(child, indent + "        ", ctx, depth))
             out.append(f"{indent}        break;")
             out.append(f"{indent}    }}")
@@ -437,14 +437,14 @@ def _emit_action(action: TriggerAction, indent: str, ctx: dict, depth: int = 0) 
         inner = indent
         inner_depth = depth
         extra_close = 0
-        zaehler_vorher = ctx.get("_zaehler_tiefe", 0)
+        counter_before = ctx.get("_zaehler_tiefe", 0)
         if loop_mode == "count":
             # Je Ebene ein eigener Zaehler (i, i2, i3 ...) -- sonst verdeckt
             # der innere den aeusseren. / One counter per level.
             n = _expr_or_int(getattr(action, "loop_count", 1))
-            ebene = zaehler_vorher + 1
-            ctx["_zaehler_tiefe"] = ebene
-            iv = _count_var(ebene)
+            layer = counter_before + 1
+            ctx["_zaehler_tiefe"] = layer
+            iv = _count_var(layer)
             out.append(f"{indent}for (int {iv} = 0; {iv} < {n}; ++{iv}) {{")
             inner = indent + "    "
         elif loop_mode == "forEach":
@@ -483,7 +483,7 @@ def _emit_action(action: TriggerAction, indent: str, ctx: dict, depth: int = 0) 
             for child in action.else_actions:
                 out.extend(_emit_action(child, inner + "    ", ctx, inner_depth))
         out.append(f"{inner}}}")
-        ctx["_zaehler_tiefe"] = zaehler_vorher
+        ctx["_zaehler_tiefe"] = counter_before
         if loop_mode == "count":
             out.append(f"{indent}}}")
         elif loop_mode == "forEach":

@@ -44,14 +44,14 @@ class PlayersDialog(QDialog):
         self.food = ExprEdit(diff_values=self._diff_values)
         # op2-ki (eigenes Projekt): nur fuer KI-Spieler, nur wenn config.ini sie kennt
         # EN: op2-ki (separate project): AI players only, only when config.ini knows it
-        self._op2ki_da = appconfig.op2ki_dateien() is not None
+        self._op2ki_present = appconfig.op2ki_files() is not None
         self.op2ki = QCheckBox(tr("players.op2ki"))
-        self.op2ki.setToolTip(tr("players.op2ki_tip") if self._op2ki_da else tr("players.op2ki_aus"))
+        self.op2ki.setToolTip(tr("players.op2ki_tip") if self._op2ki_present else tr("players.op2ki_aus"))
         self.op2ki_rolle = QComboBox()
         self.op2ki_rolle.addItems([tr(f"players.op2ki_rolle_{i}") for i in range(4)])
         self.op2ki_x = QSpinBox(); self.op2ki_x.setRange(-1, 1023); self.op2ki_x.setSpecialValueText(tr("players.op2ki_mitte"))
         self.op2ki_y = QSpinBox(); self.op2ki_y.setRange(-1, 1023); self.op2ki_y.setSpecialValueText(tr("players.op2ki_mitte"))
-        op2ki_ort = QWidget(); kr = QHBoxLayout(op2ki_ort); kr.setContentsMargins(0, 0, 0, 0)
+        op2ki_place = QWidget(); kr = QHBoxLayout(op2ki_place); kr.setContentsMargins(0, 0, 0, 0)
         kr.addWidget(QLabel("X")); kr.addWidget(self.op2ki_x); kr.addWidget(QLabel("Y")); kr.addWidget(self.op2ki_y)
         kr.addStretch(1)
         self.op2ki_startbasis = QCheckBox(tr("players.op2ki_startbasis"))
@@ -88,7 +88,7 @@ class PlayersDialog(QDialog):
         form.addRow(tr("players.food"), self.food)
         form.addRow(self.op2ki)
         form.addRow(tr("players.op2ki_rolle"), self.op2ki_rolle)
-        form.addRow(tr("players.op2ki_basis"), op2ki_ort)
+        form.addRow(tr("players.op2ki_basis"), op2ki_place)
         form.addRow(self.op2ki_startbasis)
         form.addRow(tr("players.op2ki_parameter"), self.op2ki_parameter)
         form.addRow(tr("players.research"), tech_add_row)
@@ -169,7 +169,7 @@ class PlayersDialog(QDialog):
         self.op2ki_y.setValue(int(getattr(p, "op2ki_y", -1)))
         self.op2ki_startbasis.setChecked(bool(getattr(p, "op2ki_startbasis", True)))
         self.op2ki_parameter.setPlainText(getattr(p, "op2ki_parameter", "") or "")
-        self._op2ki_freigeben()
+        self._op2ki_release()
         self._loading = False
         self._refresh_tech_avail(p.tech_level)
         self._refresh_research_list()
@@ -200,22 +200,22 @@ class PlayersDialog(QDialog):
             op2ki_parameter=self.op2ki_parameter.toPlainText(),
         )
         self.players[self._idx] = p
-        self._op2ki_freigeben()
+        self._op2ki_release()
         item = self.plist.item(self._idx)
         if item:
             item.setText(self._label(self._idx, p))
 
-    def _op2ki_freigeben(self):
+    def _op2ki_release(self):
         """op2-ki nur fuer KI-Spieler und nur, wenn ihr Ordner eingerichtet ist (ein
         schon gesetzter Haken bleibt sichtbar); ihre Felder nur mit Haken.
 
         EN: op2-ki only for AI players and only when its folder is set up (an
         already set tick stays visible); its fields only when ticked."""
-        ki = self.ptype.currentIndex() == 1
-        self.op2ki.setEnabled(ki and (self._op2ki_da or self.op2ki.isChecked()))
-        an = ki and self.op2ki.isChecked()
+        ai = self.ptype.currentIndex() == 1
+        self.op2ki.setEnabled(ai and (self._op2ki_present or self.op2ki.isChecked()))
+        on_ = ai and self.op2ki.isChecked()
         for w in (self.op2ki_rolle, self.op2ki_x, self.op2ki_y, self.op2ki_startbasis, self.op2ki_parameter):
-            w.setEnabled(an)
+            w.setEnabled(on_)
 
     def _on_tech_level_changed(self):
         if self._loading or not (0 <= self._idx < len(self.players)):

@@ -5,7 +5,7 @@ from .common import *
 # Overlay-Farben / overlay colors
 _TRIGGER_COLOR = QColor(137, 180, 250)   # blau / blue
 _GROUP_COLOR = QColor(250, 179, 135)     # orange
-_GROUP_FARBEN = {
+_GROUP_COLORS = {
     "BuildingGroupSpec": _GROUP_COLOR,
     "FightGroupSpec": QColor(243, 139, 168),
     "MiningGroupSpec": QColor(249, 226, 175),
@@ -99,7 +99,7 @@ class _OverlaysMixin:
     # Punkt/Bereich des GEWAEHLTEN Triggers -- nur solange er im Editor offen
     # ist, damit die Karte nicht mit allen Triggern zugepflastert wird.
     # Point/area of the SELECTED trigger only, while it is open.
-    def trigger_marker_weg(self):
+    def trigger_marker_path(self):
         for item in self._trigger_marker_items:
             try:
                 self.scene.removeItem(item)
@@ -107,25 +107,25 @@ class _OverlaysMixin:
                 pass
         self._trigger_marker_items = []
 
-    def trigger_marker_zeigen(self, t):
-        self.trigger_marker_weg()
+    def trigger_marker_show(self, t):
+        self.trigger_marker_path()
         if t is None or self.map is None:
             return
-        from .style import TRIGGER_FARBEN
-        farbe = QColor(TRIGGER_FARBEN.get(getattr(t, "color", "") or "", "#f9e2af"))
-        sicherung = self._overlay_items
+        from .style import TRIGGER_COLORS
+        color_ = QColor(TRIGGER_COLORS.get(getattr(t, "color", "") or "", "#f9e2af"))
+        backup = self._overlay_items
         self._overlay_items = self._trigger_marker_items
         try:
             k = t.condition
             if k in ("rect", "escape"):
-                self._overlay_rect(t.x, t.y, max(1, t.width), max(1, t.height), farbe, t.name)
+                self._overlay_rect(t.x, t.y, max(1, t.width), max(1, t.height), color_, t.name)
             elif k == "point":
-                self._overlay_point(t.x, t.y, farbe, t.name)
+                self._overlay_point(t.x, t.y, color_, t.name)
             elif k == "findUnit":
                 for n, chk in enumerate(t.unit_checks or [], 1):
-                    self._overlay_point(chk.x, chk.y, farbe, f"{t.name} #{n}")
+                    self._overlay_point(chk.x, chk.y, color_, f"{t.name} #{n}")
         finally:
-            self._overlay_items = sicherung
+            self._overlay_items = backup
         for it in self._trigger_marker_items:
             it.setZValue(it.zValue() + 20)        # ueber den Menue-Overlays
 
@@ -187,9 +187,9 @@ class _OverlaysMixin:
         # Bau- (rect_*), Kampf- und Mining-Gruppen (idle_*) haben einen
         # Bereich; Verstaerkungsgruppen nicht.
         # Building (rect_*), fight and mining groups (idle_*) have an area.
-        for g in self._alle_gruppen():
-            r = self._gruppen_rechteck(g)
-            if r is None or not self._gruppe_sichtbar(g):
+        for g in self._all_groups():
+            r = self._groups_rect(g)
+            if r is None or not self._group_visible(g):
                 continue
-            farbe = _GROUP_FARBEN.get(type(g).__name__, _GROUP_COLOR)
-            self._overlay_rect(*r, farbe, g.name)
+            color_ = _GROUP_COLORS.get(type(g).__name__, _GROUP_COLOR)
+            self._overlay_rect(*r, color_, g.name)

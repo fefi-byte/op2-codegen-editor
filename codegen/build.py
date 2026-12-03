@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 import appconfig
-from appconfig import BuildFehler
+from appconfig import BuildError
 from codegen import generate_levelmain
 from demo_mission import build_demo
 
@@ -39,14 +39,14 @@ def write_levelmain(cpp: str) -> None:
 
 def build() -> Path:
     if sys.platform != "win32":
-        raise BuildFehler(
+        raise BuildError(
             "legacy_windows_only",
             "[FEHLER] Der Legacy-msbuild-Pfad (build()) laeuft nur unter Windows.\n"
             "Benutze build_folder() fuer den CMake-basierten Build (auch auf Linux)."
         )
     vsdevcmd = appconfig.vsdevcmd()
     if not vsdevcmd.exists():
-        raise BuildFehler(
+        raise BuildError(
             "vsdevcmd_missing",
             "[FEHLER] VsDevCmd.bat nicht gefunden:\n{path}\n"
             "Bitte 'msvs_path' in der config.ini anpassen:\n{config}",
@@ -76,12 +76,12 @@ def build() -> Path:
     if result.returncode != 0:
         print(result.stdout[-3000:])
         print(result.stderr[-3000:])
-        raise BuildFehler("msbuild_failed", "[FEHLER] Build fehlgeschlagen (Code {code})",
+        raise BuildError("msbuild_failed", "[FEHLER] Build fehlgeschlagen (Code {code})",
                           code=result.returncode)
 
     dll = next((TEMPLATE / "Release").glob("*.dll"), None)
     if not dll:
-        raise BuildFehler("no_dll_release", "[FEHLER] Keine DLL im Release-Ordner gefunden")
+        raise BuildError("no_dll_release", "[FEHLER] Keine DLL im Release-Ordner gefunden")
     print(f"[ok] DLL: {dll}  ({dll.stat().st_size} Bytes)")
     return dll
 
@@ -104,7 +104,7 @@ def _find_cmake() -> str:
         for c in candidates:
             if c.exists():
                 return str(c)
-    raise BuildFehler(
+    raise BuildError(
         "cmake_missing",
         "[FEHLER] cmake nicht gefunden.\n"
         "Windows: CMake installieren oder Visual Studio mit C++/CMake-Komponente.\n"
@@ -123,7 +123,7 @@ def build_folder(folder: Path) -> Path:
     folder = Path(folder)
     cmakelists = folder / "CMakeLists.txt"
     if not cmakelists.exists():
-        raise BuildFehler("cmakelists_missing", "[FEHLER] CMakeLists.txt nicht gefunden: {path}",
+        raise BuildError("cmakelists_missing", "[FEHLER] CMakeLists.txt nicht gefunden: {path}",
                           path=cmakelists)
 
     cmake = _find_cmake()
@@ -155,7 +155,7 @@ def build_folder(folder: Path) -> Path:
             toolchain = (Path(__file__).resolve().parent.parent
                          / "tools" / "linux" / "clang-cl-x86.cmake")
         if not toolchain.is_file():
-            raise BuildFehler(
+            raise BuildError(
                 "clang_toolchain_missing",
                 "[FEHLER] clang-cl-Toolchain nicht gefunden: {path}\n"
                 "Unter Linux braucht der Bau clang, lld, llvm, ninja und die\n"
@@ -180,7 +180,7 @@ def build_folder(folder: Path) -> Path:
     res = subprocess.run(configure_cmd, capture_output=True, text=True, env=env)
     if res.returncode != 0:
         details = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()[-3000:] or "-"
-        raise BuildFehler(
+        raise BuildError(
             "cmake_configure_failed",
             "[FEHLER] cmake configure fehlgeschlagen (Code {code})\n\n"
             "cmake-Ausgabe (letzte Zeilen):\n{details}",
@@ -190,7 +190,7 @@ def build_folder(folder: Path) -> Path:
     res = subprocess.run(build_cmd, capture_output=True, text=True, env=env)
     if res.returncode != 0:
         details = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()[-3000:] or "-"
-        raise BuildFehler(
+        raise BuildError(
             "cmake_build_failed",
             "[FEHLER] cmake build fehlgeschlagen (Code {code})\n\n"
             "cmake-Ausgabe (letzte Zeilen):\n{details}",
@@ -203,7 +203,7 @@ def build_folder(folder: Path) -> Path:
             if dll:
                 break
     if not dll:
-        raise BuildFehler("no_dll", "[FEHLER] Keine DLL gefunden unter: {path}", path=build_dir)
+        raise BuildError("no_dll", "[FEHLER] Keine DLL gefunden unter: {path}", path=build_dir)
     print(f"[ok] DLL: {dll}  ({dll.stat().st_size} Bytes)")
     return dll
 

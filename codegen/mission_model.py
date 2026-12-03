@@ -146,10 +146,10 @@ def action_from_dict(d: dict) -> "TriggerAction":
     import dataclasses
     d = dict(d)
     conds = [ActionCondition(**c) for c in d.pop("conditions", [])]
-    zweige = {k: [action_from_dict(a) for a in d.pop(k, [])] for k in SUB_ACTION_LISTS}
+    branches = {k: [action_from_dict(a) for a in d.pop(k, [])] for k in SUB_ACTION_LISTS}
     valid = {f.name for f in dataclasses.fields(TriggerAction)} - {"conditions"} - set(SUB_ACTION_LISTS)
     d = {k: v for k, v in d.items() if k in valid}
-    return TriggerAction(conditions=conds, **zweige, **d)
+    return TriggerAction(conditions=conds, **branches, **d)
 
 
 # Alle Listen, in denen Aktionen verschachtelt sein koennen (Wenn/Sonst und

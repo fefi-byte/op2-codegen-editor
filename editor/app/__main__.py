@@ -14,8 +14,8 @@ def main():
     app = QApplication(sys.argv)
     # Erst den Spielordner klaeren: common liest game_path beim Import.
     # Settle the game folder first: common reads game_path on import.
-    from .spielordner import sicherstellen
-    if not sicherstellen():
+    from .game_folder import ensure
+    if not ensure():
         sys.exit(1)
     from .common import QIcon, ICON_PATH
     from .window import EditorWindow

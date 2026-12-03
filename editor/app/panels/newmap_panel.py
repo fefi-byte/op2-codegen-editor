@@ -20,7 +20,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QProgressBar, QSlider, QScrollArea
 
 from ..common import *
-from ..netz_worker import NetzWorker
+from ..net_worker import NetWorker
 from ..style import apply_role
 from .feature_list import FeatureList
 from .. import maplib
@@ -53,14 +53,14 @@ class NewMapPanel(QWidget):
         # Abbruch gleich neu begonnen werden soll.
         # Learned generator: running computation, last sketch, and whether to
         # restart right after cancelling.
-        self._worker: NetzWorker | None = None
-        self._skizze = None                     # (Parameter, Skizze)
-        self._nochmal: str | None = None
+        self._worker: NetWorker | None = None
+        self._sketch = None                     # (Parameter, Skizze)
+        self._again: str | None = None
         # Parameter der Karte, die gerade fertig im Fenster liegt: fuer dieselbe
         # Karte (nur "Gut erzeugen") keine grobe Karte darueberlegen.
         # Parameters of the finished map in the window: no rough map over it.
-        self._gezeigt = None
-        self._fortschritt_start: tuple[float, float] | None = None   # (Zeit, Anteil)
+        self._shown = None
+        self._progress_start: tuple[float, float] | None = None   # (Zeit, Anteil)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(4, 4, 4, 4)
@@ -83,7 +83,7 @@ class NewMapPanel(QWidget):
             self.template.addItem(tr(f"newmap.tpl_{key}"), key)
         # Standard ist das gelernte Modell, wenn es laufen kann.
         # The learned model is the default when it can run.
-        if maplib.gelernt_verfuegbar():
+        if maplib.learned_available():
             self.template.setCurrentIndex(TEMPLATE_KEYS.index("netz"))
         self.template.currentIndexChanged.connect(self._apply_template)
         form.addRow(tr("newmap.lbl_template"), self.template)
@@ -151,75 +151,75 @@ class NewMapPanel(QWidget):
 
         # Gelernter Generator: wie oft die Biome wechseln.
         # Learned generator: how often the biomes change.
-        self.biom_ruhe = QSlider(Qt.Horizontal)
-        self.biom_ruhe.setRange(0, 100)
-        self.biom_ruhe.setToolTip(tr("newmap.biom_ruhe_hint"))
-        self.biom_ruhe_value = QLabel("0 %")
-        self.biom_ruhe_value.setMinimumWidth(42)
-        ruhe_row = QHBoxLayout()
-        ruhe_row.setContentsMargins(0, 0, 0, 0)
-        ruhe_row.addWidget(self.biom_ruhe, 1)
-        ruhe_row.addWidget(self.biom_ruhe_value)
-        ruhe_box = QWidget()
-        ruhe_box.setLayout(ruhe_row)
-        self._ruhe_box = ruhe_box
-        form.addRow(tr("newmap.lbl_biom_ruhe"), ruhe_box)
+        self.biome_rest = QSlider(Qt.Horizontal)
+        self.biome_rest.setRange(0, 100)
+        self.biome_rest.setToolTip(tr("newmap.biom_ruhe_hint"))
+        self.biome_rest_value = QLabel("0 %")
+        self.biome_rest_value.setMinimumWidth(42)
+        rest_row = QHBoxLayout()
+        rest_row.setContentsMargins(0, 0, 0, 0)
+        rest_row.addWidget(self.biome_rest, 1)
+        rest_row.addWidget(self.biome_rest_value)
+        rest_box = QWidget()
+        rest_box.setLayout(rest_row)
+        self._rest_box = rest_box
+        form.addRow(tr("newmap.lbl_biom_ruhe"), rest_box)
 
         # Gelernter Generator: grosse Hochflaechen und Kessel, an deren Klippen
         # die Boeden wechseln. Large uplands and basins, grounds change at cliffs.
-        self.grossform = QSlider(Qt.Horizontal)
-        self.grossform.setRange(0, 100)
-        self.grossform.setToolTip(tr("newmap.grossform_hint"))
-        form.addRow(tr("newmap.lbl_grossform"), self.grossform)
+        self.large_shape = QSlider(Qt.Horizontal)
+        self.large_shape.setRange(0, 100)
+        self.large_shape.setToolTip(tr("newmap.grossform_hint"))
+        form.addRow(tr("newmap.lbl_grossform"), self.large_shape)
         # Gelernter Generator: Verlauf ueber die Karte -- Boden und Gelaende
         # wandern von einem Ende zum anderen. Learned: a gradient across the map.
-        self.verlauf = QComboBox()
-        self.verlauf.addItem(tr("newmap.verlauf_aus"), "")
-        for key in mapgen.VERLAEUFE:
-            self.verlauf.addItem(tr(f"newmap.verlauf_{key.replace('-', '_')}"), key)
-        self.verlauf.setToolTip(tr("newmap.verlauf_hint"))
-        form.addRow(tr("newmap.lbl_verlauf"), self.verlauf)
-        self.verlauf_enden = []
-        for ende in ("anfang", "ende"):
-            zeile = QHBoxLayout()
-            zeile.setContentsMargins(0, 0, 0, 0)
-            boden = QComboBox()
-            boden.addItem(tr("newmap.verlauf_mischung"), "")
+        self.history_ = QComboBox()
+        self.history_.addItem(tr("newmap.verlauf_aus"), "")
+        for key in mapgen.HISTORIES:
+            self.history_.addItem(tr(f"newmap.verlauf_{key.replace('-', '_')}"), key)
+        self.history_.setToolTip(tr("newmap.verlauf_hint"))
+        form.addRow(tr("newmap.lbl_verlauf"), self.history_)
+        self.history_ends = []
+        for end_part in ("anfang", "ende"):
+            line = QHBoxLayout()
+            line.setContentsMargins(0, 0, 0, 0)
+            ground = QComboBox()
+            ground.addItem(tr("newmap.verlauf_mischung"), "")
             for key in ("mud", "roc", "san"):
-                boden.addItem(tr(f"newmap.verlauf_{key}"), key)
-            gelaende = QSlider(Qt.Horizontal)
-            gelaende.setRange(0, 100)
-            gelaende.setValue(50)
-            gelaende.setToolTip(tr("newmap.verlauf_gelaende_hint"))
-            zeile.addWidget(boden)
-            zeile.addWidget(QLabel(tr("newmap.verlauf_flach")))
-            zeile.addWidget(gelaende, 1)
-            zeile.addWidget(QLabel(tr("newmap.verlauf_bergig")))
+                ground.addItem(tr(f"newmap.verlauf_{key}"), key)
+            terrain = QSlider(Qt.Horizontal)
+            terrain.setRange(0, 100)
+            terrain.setValue(50)
+            terrain.setToolTip(tr("newmap.verlauf_gelaende_hint"))
+            line.addWidget(ground)
+            line.addWidget(QLabel(tr("newmap.verlauf_flach")))
+            line.addWidget(terrain, 1)
+            line.addWidget(QLabel(tr("newmap.verlauf_bergig")))
             box = QWidget()
-            box.setLayout(zeile)
-            form.addRow(tr(f"newmap.lbl_verlauf_{ende}"), box)
-            self.verlauf_enden.append((box, boden, gelaende))
+            box.setLayout(line)
+            form.addRow(tr(f"newmap.lbl_verlauf_{end_part}"), box)
+            self.history_ends.append((box, ground, terrain))
 
         # Gelernter Generator: Krater, Risse, Truemmer. Learned: decorations.
-        self.deko = {}
+        self.deco = {}
         for key in ("krater", "risse", "truemmer"):
-            regler = QSlider(Qt.Horizontal)
-            regler.setRange(0, 100)
-            regler.setToolTip(tr(f"newmap.{key}_hint"))
-            form.addRow(tr(f"newmap.lbl_{key}"), regler)
-            self.deko[key] = regler
-        self.gelaende_ruhe = QSlider(Qt.Horizontal)
-        self.gelaende_ruhe.setRange(0, 100)
-        self.gelaende_ruhe.setToolTip(tr("newmap.gelaende_ruhe_hint"))
-        form.addRow(tr("newmap.lbl_gelaende_ruhe"), self.gelaende_ruhe)
+            slider_ = QSlider(Qt.Horizontal)
+            slider_.setRange(0, 100)
+            slider_.setToolTip(tr(f"newmap.{key}_hint"))
+            form.addRow(tr(f"newmap.lbl_{key}"), slider_)
+            self.deco[key] = slider_
+        self.terrain_rest = QSlider(Qt.Horizontal)
+        self.terrain_rest.setRange(0, 100)
+        self.terrain_rest.setToolTip(tr("newmap.gelaende_ruhe_hint"))
+        form.addRow(tr("newmap.lbl_gelaende_ruhe"), self.terrain_rest)
 
         # Gelernter Generator: dunkle Lavakerne in den Felsgebieten.
         # Learned generator: dark lava cores in the rock areas.
-        self.lavafels = QSlider(Qt.Horizontal)
-        self.lavafels.setRange(0, 100)
-        self.lavafels.setValue(50)
-        self.lavafels.setToolTip(tr("newmap.lavafels_hint"))
-        form.addRow(tr("newmap.lbl_lavafels"), self.lavafels)
+        self.lava_rock = QSlider(Qt.Horizontal)
+        self.lava_rock.setRange(0, 100)
+        self.lava_rock.setValue(50)
+        self.lava_rock.setToolTip(tr("newmap.lavafels_hint"))
+        form.addRow(tr("newmap.lbl_lavafels"), self.lava_rock)
 
         self.symmetry = QComboBox()
         for mode in mapgen.SYMMETRIES:
@@ -241,35 +241,35 @@ class NewMapPanel(QWidget):
         # Mountains and building ground: area share, how tight the terraces
         # are, and the number of gorges (no building), valleys and plateaus
         # (building).
-        self.berge = QSlider(Qt.Horizontal)
-        self.berge.setRange(0, 40)
-        self.berge_value = QLabel("0 %")
-        self.berge_value.setMinimumWidth(42)
-        berge_row = QHBoxLayout()
-        berge_row.setContentsMargins(0, 0, 0, 0)
-        berge_row.addWidget(self.berge, 1)
-        berge_row.addWidget(self.berge_value)
-        berge_box = QWidget()
-        berge_box.setLayout(berge_row)
-        berge_box.setToolTip(tr("newmap.berge_hint"))
-        form.addRow(tr("newmap.lbl_berge"), berge_box)
-        self.berg_dichte = QSlider(Qt.Horizontal)
-        self.berg_dichte.setRange(0, 100)
-        self.berg_dichte.setValue(80)
-        self.berg_dichte.setToolTip(tr("newmap.berg_dichte_hint"))
-        form.addRow(tr("newmap.lbl_berg_dichte"), self.berg_dichte)
-        self.zonen: dict[str, QSpinBox] = {}
-        for key, vorgabe in (("schluchten", 1), ("taeler", 1), ("hochebenen", 0)):
-            feld = QSpinBox()
-            feld.setRange(0, 6)
-            feld.setValue(vorgabe)
-            feld.setToolTip(tr(f"newmap.{key}_hint"))
-            form.addRow(tr(f"newmap.lbl_{key}"), feld)
-            self.zonen[key] = feld
-        self.berg_felsen = QCheckBox(tr("newmap.berg_felsen"))
-        self.berg_felsen.setChecked(True)
-        self.berg_felsen.setToolTip(tr("newmap.berg_felsen_hint"))
-        form.addRow("", self.berg_felsen)
+        self.mountains = QSlider(Qt.Horizontal)
+        self.mountains.setRange(0, 40)
+        self.mountains_value = QLabel("0 %")
+        self.mountains_value.setMinimumWidth(42)
+        mountains_row = QHBoxLayout()
+        mountains_row.setContentsMargins(0, 0, 0, 0)
+        mountains_row.addWidget(self.mountains, 1)
+        mountains_row.addWidget(self.mountains_value)
+        mountains_box = QWidget()
+        mountains_box.setLayout(mountains_row)
+        mountains_box.setToolTip(tr("newmap.berge_hint"))
+        form.addRow(tr("newmap.lbl_berge"), mountains_box)
+        self.mountain_density = QSlider(Qt.Horizontal)
+        self.mountain_density.setRange(0, 100)
+        self.mountain_density.setValue(80)
+        self.mountain_density.setToolTip(tr("newmap.berg_dichte_hint"))
+        form.addRow(tr("newmap.lbl_berg_dichte"), self.mountain_density)
+        self.zones: dict[str, QSpinBox] = {}
+        for key, preset in (("schluchten", 1), ("taeler", 1), ("hochebenen", 0)):
+            field_ = QSpinBox()
+            field_.setRange(0, 6)
+            field_.setValue(preset)
+            field_.setToolTip(tr(f"newmap.{key}_hint"))
+            form.addRow(tr(f"newmap.lbl_{key}"), field_)
+            self.zones[key] = field_
+        self.mountain_rocks = QCheckBox(tr("newmap.berg_felsen"))
+        self.mountain_rocks.setChecked(True)
+        self.mountain_rocks.setToolTip(tr("newmap.berg_felsen_hint"))
+        form.addRow("", self.mountain_rocks)
 
         # Streugut: Steine, Risse und Krater im passenden Biom. Die Mitte des
         # Reglers entspricht der Dichte der Originalkarten (rund 3 %).
@@ -288,8 +288,8 @@ class NewMapPanel(QWidget):
         # gleiche Umgebung), Ring um die Mitte, wie bisher.
         # Spawn layout: spread (away from the edge, equal surroundings), ring, classic.
         self.spawn_layout = QComboBox()
-        for key, wert in (("verteilt", 0), ("ring", 1), ("klassisch", 2)):
-            self.spawn_layout.addItem(tr(f"newmap.spawn_layout_{key}"), wert)
+        for key, value_ in (("verteilt", 0), ("ring", 1), ("klassisch", 2)):
+            self.spawn_layout.addItem(tr(f"newmap.spawn_layout_{key}"), value_)
         self.spawn_layout.setToolTip(tr("newmap.spawn_layout_hint"))
         form.addRow(tr("newmap.lbl_spawn_layout"), self.spawn_layout)
 
@@ -297,19 +297,19 @@ class NewMapPanel(QWidget):
         self.volcanoes.setRange(0, 4)
         form.addRow(tr("newmap.lbl_volcanoes"), self.volcanoes)
         # Gelernter Generator: Vulkane je Groesse. Learned: volcanoes per size.
-        vulkan_row = QHBoxLayout()
-        vulkan_row.setContentsMargins(0, 0, 0, 0)
-        self.vulkan_groessen = []
+        volcano_row = QHBoxLayout()
+        volcano_row.setContentsMargins(0, 0, 0, 0)
+        self.volcano_sizes = []
         for key in ("klein", "mittel", "gross"):
-            feld = QSpinBox()
-            feld.setRange(0, 6)
-            feld.setPrefix(tr(f"newmap.vulkan_{key}") + " ")
-            feld.setToolTip(tr("newmap.vulkan_hint"))
-            vulkan_row.addWidget(feld, 1)
-            self.vulkan_groessen.append(feld)
-        self._vulkan_box = QWidget()
-        self._vulkan_box.setLayout(vulkan_row)
-        form.addRow(tr("newmap.lbl_volcanoes"), self._vulkan_box)
+            field_ = QSpinBox()
+            field_.setRange(0, 6)
+            field_.setPrefix(tr(f"newmap.vulkan_{key}") + " ")
+            field_.setToolTip(tr("newmap.vulkan_hint"))
+            volcano_row.addWidget(field_, 1)
+            self.volcano_sizes.append(field_)
+        self._volcano_box = QWidget()
+        self._volcano_box.setLayout(volcano_row)
+        form.addRow(tr("newmap.lbl_volcanoes"), self._volcano_box)
 
         # Gelaendemerkmale: der Gegenpol zum Seed. Statt alles zu wuerfeln
         # beschreibt man grob, was vorkommen soll -- ein Tal, ein Berg -- und
@@ -326,37 +326,37 @@ class NewMapPanel(QWidget):
 
         # Gelernter Generator: Sofortvorschau, Fortschritt, gute Stufe.
         # Learned generator: instant preview, progress, good quality.
-        self.netz_box = QWidget()
-        netz = QVBoxLayout(self.netz_box)
-        netz.setContentsMargins(0, 0, 0, 0)
-        self.netz_bild = QLabel()
-        self.netz_bild.setAlignment(Qt.AlignCenter)
-        netz.addWidget(self.netz_bild)
-        self.netz_balken = QProgressBar()
-        self.netz_balken.setRange(0, 100)
-        netz.addWidget(self.netz_balken)
-        netz_row = QHBoxLayout()
-        self.netz_gut = QPushButton(tr("newmap.netz_gut"))
-        self.netz_gut.setToolTip(tr("newmap.netz_gut_hint"))
-        self.netz_gut.clicked.connect(lambda: self._netz_start("gut"))
-        netz_row.addWidget(self.netz_gut, 1)
-        self.netz_stop = QPushButton(tr("newmap.netz_stop"))
-        self.netz_stop.clicked.connect(self._netz_abbrechen)
-        netz_row.addWidget(self.netz_stop)
-        netz.addLayout(netz_row)
+        self.net_box = QWidget()
+        net = QVBoxLayout(self.net_box)
+        net.setContentsMargins(0, 0, 0, 0)
+        self.net_image = QLabel()
+        self.net_image.setAlignment(Qt.AlignCenter)
+        net.addWidget(self.net_image)
+        self.net_bar = QProgressBar()
+        self.net_bar.setRange(0, 100)
+        net.addWidget(self.net_bar)
+        net_row = QHBoxLayout()
+        self.net_good = QPushButton(tr("newmap.netz_gut"))
+        self.net_good.setToolTip(tr("newmap.netz_gut_hint"))
+        self.net_good.clicked.connect(lambda: self._net_start("gut"))
+        net_row.addWidget(self.net_good, 1)
+        self.net_stop = QPushButton(tr("newmap.netz_stop"))
+        self.net_stop.clicked.connect(self._net_cancel)
+        net_row.addWidget(self.net_stop)
+        net.addLayout(net_row)
         thread_row = QHBoxLayout()
         thread_row.addWidget(QLabel(tr("newmap.lbl_netz_threads")))
-        self.netz_threads = QSpinBox()
-        self.netz_threads.setRange(0, max(os.cpu_count() or 4, maplib.threads_vorgabe()))
-        self.netz_threads.setSpecialValueText(
-            tr("newmap.netz_threads_auto", n=maplib.threads_vorgabe()))
-        self.netz_threads.setToolTip(tr("newmap.netz_threads_hint"))
-        self.netz_threads.setValue(appconfig.netz_threads())
-        self.netz_threads.valueChanged.connect(appconfig.set_netz_threads)
-        thread_row.addWidget(self.netz_threads, 1)
-        netz.addLayout(thread_row)
-        self.netz_box.setVisible(False)
-        root.addWidget(self.netz_box)
+        self.net_threads = QSpinBox()
+        self.net_threads.setRange(0, max(os.cpu_count() or 4, maplib.threads_preset()))
+        self.net_threads.setSpecialValueText(
+            tr("newmap.netz_threads_auto", n=maplib.threads_preset()))
+        self.net_threads.setToolTip(tr("newmap.netz_threads_hint"))
+        self.net_threads.setValue(appconfig.net_threads())
+        self.net_threads.valueChanged.connect(appconfig.set_net_threads)
+        thread_row.addWidget(self.net_threads, 1)
+        net.addLayout(thread_row)
+        self.net_box.setVisible(False)
+        root.addWidget(self.net_box)
 
         self.stats = QLabel("")
         self.stats.setWordWrap(True)
@@ -388,32 +388,32 @@ class NewMapPanel(QWidget):
         self._timer.timeout.connect(self._regenerate)
         # Ein laufender Thread darf das Programmende nicht ueberleben.
         # A running thread must not outlive the program.
-        QApplication.instance().aboutToQuit.connect(self.beenden)
+        QApplication.instance().aboutToQuit.connect(self.finish_run)
         for widget in (self.size_combo, self.symmetry, self.spawn_layout):
             widget.currentIndexChanged.connect(self._schedule)
         for widget in (self.seed, self.spawns, self.volcanoes):
             widget.valueChanged.connect(self._schedule)
         self.roughness.valueChanged.connect(self._schedule)
         self.cliffs.valueChanged.connect(self._schedule)
-        self.berge.valueChanged.connect(self._on_berge)
-        self.berg_dichte.valueChanged.connect(self._schedule)
-        self.berg_felsen.toggled.connect(self._schedule)
-        for feld in self.zonen.values():
-            feld.valueChanged.connect(self._schedule)
+        self.mountains.valueChanged.connect(self._on_mountains)
+        self.mountain_density.valueChanged.connect(self._schedule)
+        self.mountain_rocks.toggled.connect(self._schedule)
+        for field_ in self.zones.values():
+            field_.valueChanged.connect(self._schedule)
         self.details.valueChanged.connect(self._schedule)
         self.min_biome.valueChanged.connect(self._on_min_biome)
-        self.biom_ruhe.valueChanged.connect(self._on_biom_ruhe)
-        self.lavafels.valueChanged.connect(self._schedule)
-        self.grossform.valueChanged.connect(self._schedule)
-        self.gelaende_ruhe.valueChanged.connect(self._schedule)
-        for regler in self.deko.values():
-            regler.valueChanged.connect(self._schedule)
-        self.verlauf.currentIndexChanged.connect(self._on_verlauf)
-        for _box, boden, gelaende in self.verlauf_enden:
-            boden.currentIndexChanged.connect(self._schedule)
-            gelaende.valueChanged.connect(self._schedule)
-        for feld in self.vulkan_groessen:
-            feld.valueChanged.connect(self._schedule)
+        self.biome_rest.valueChanged.connect(self._on_biome_rest)
+        self.lava_rock.valueChanged.connect(self._schedule)
+        self.large_shape.valueChanged.connect(self._schedule)
+        self.terrain_rest.valueChanged.connect(self._schedule)
+        for slider_ in self.deco.values():
+            slider_.valueChanged.connect(self._schedule)
+        self.history_.currentIndexChanged.connect(self._on_history)
+        for _box, ground, terrain in self.history_ends:
+            ground.currentIndexChanged.connect(self._schedule)
+            terrain.valueChanged.connect(self._schedule)
+        for field_ in self.volcano_sizes:
+            field_.valueChanged.connect(self._schedule)
         for slider in self.mix_sliders.values():
             slider.valueChanged.connect(self._on_mix_changed)
 
@@ -434,7 +434,7 @@ class NewMapPanel(QWidget):
 
     def keep(self):
         """Erzeugte Karte behalten und das Panel schliessen."""
-        if self._ist_netz() and (self._worker is not None or self._result is None):
+        if self._is_net() and (self._worker is not None or self._result is None):
             return                              # rechnet noch / still computing
         if self._result is None:
             self._regenerate()
@@ -442,7 +442,7 @@ class NewMapPanel(QWidget):
 
     def discard(self):
         """Vorherige Karte wiederherstellen und das Panel schliessen."""
-        self.beenden()
+        self.finish_run()
         self._window.close_newmap_panel(keep=False)
 
     def restore_backup(self):
@@ -479,39 +479,39 @@ class NewMapPanel(QWidget):
         # spinner stays freely adjustable afterwards.
         if "volcanoes" in tpl:
             self.volcanoes.setValue(int(tpl["volcanoes"]))
-        for key, regler in self.deko.items():
-            regler.setValue(int(round(100 * tpl.get(key, 0.0))))
-        for feld, n in zip(self.vulkan_groessen, tpl.get("vulkane", (0, 0, 0))):
-            feld.setValue(int(n))
+        for key, slider_ in self.deco.items():
+            slider_.setValue(int(round(100 * tpl.get(key, 0.0))))
+        for field_, n in zip(self.volcano_sizes, tpl.get("vulkane", (0, 0, 0))):
+            field_.setValue(int(n))
         # Ebenso Berge und Hochebenen. / Likewise mountains and plateaus.
-        self.berge.setValue(int(round(100 * tpl.get("berge", 0.0))))
-        self.berg_dichte.setValue(int(round(100 * tpl.get("berg_dichte", 0.8))))
+        self.mountains.setValue(int(round(100 * tpl.get("berge", 0.0))))
+        self.mountain_density.setValue(int(round(100 * tpl.get("berg_dichte", 0.8))))
         self.cliffs.setValue(int(round(100 * tpl.get("cliffs", 0.0))))
         self.details.setValue(int(round(100 * tpl.get("details", 0.5))))
-        self.biom_ruhe.setValue(int(round(100 * tpl.get("biom_ruhe", 0.0))))
-        self.grossform.setValue(int(round(100 * tpl.get("grossform", 0.0))))
-        self.gelaende_ruhe.setValue(int(round(100 * tpl.get("gelaende_ruhe", 0.0))))
-        self.lavafels.setValue(int(round(100 * tpl.get("lavafels", 0.5))))
+        self.biome_rest.setValue(int(round(100 * tpl.get("biom_ruhe", 0.0))))
+        self.large_shape.setValue(int(round(100 * tpl.get("grossform", 0.0))))
+        self.terrain_rest.setValue(int(round(100 * tpl.get("gelaende_ruhe", 0.0))))
+        self.lava_rock.setValue(int(round(100 * tpl.get("lavafels", 0.5))))
         # Was der gelernte Generator nicht kann, verschwindet (Schnee,
         # Zerklueftung), was nur er kann, erscheint.
         # What the learned generator cannot do disappears and vice versa.
-        netz = self._ist_netz()
-        for feld in (self.roughness, self._min_box, self._sno_box):
-            self._form.setRowVisible(feld, not netz)
-        self._form.setRowVisible(self.features, not netz)
-        self._form.setRowVisible(self.volcanoes, not netz)
-        self._form.setRowVisible(self._vulkan_box, netz)
-        for regler in self.deko.values():
-            self._form.setRowVisible(regler, netz)
-        self._form.setRowVisible(self.verlauf, netz)
-        self._verlauf_zeigen()
-        self._form.setRowVisible(self.berg_felsen, netz)
-        self._form.setRowVisible(self._ruhe_box, netz)
-        self._form.setRowVisible(self.grossform, netz)
-        self._form.setRowVisible(self.gelaende_ruhe, netz)
-        self._form.setRowVisible(self.lavafels, netz)
-        self.netz_box.setVisible(netz)
-        self.zonen["hochebenen"].setValue(int(tpl.get("hochebenen", 0)))
+        net = self._is_net()
+        for field_ in (self.roughness, self._min_box, self._sno_box):
+            self._form.setRowVisible(field_, not net)
+        self._form.setRowVisible(self.features, not net)
+        self._form.setRowVisible(self.volcanoes, not net)
+        self._form.setRowVisible(self._volcano_box, net)
+        for slider_ in self.deco.values():
+            self._form.setRowVisible(slider_, net)
+        self._form.setRowVisible(self.history_, net)
+        self._history_show()
+        self._form.setRowVisible(self.mountain_rocks, net)
+        self._form.setRowVisible(self._rest_box, net)
+        self._form.setRowVisible(self.large_shape, net)
+        self._form.setRowVisible(self.terrain_rest, net)
+        self._form.setRowVisible(self.lava_rock, net)
+        self.net_box.setVisible(net)
+        self.zones["hochebenen"].setValue(int(tpl.get("hochebenen", 0)))
         self._update_mix_labels()
         self._schedule()
 
@@ -519,21 +519,21 @@ class NewMapPanel(QWidget):
         self.min_biome_value.setText(f"{self.min_biome.value() / 10:.1f} %")
         self._schedule()
 
-    def _verlauf_zeigen(self):
-        an = self._ist_netz() and bool(self.verlauf.currentData())
-        for box, _b, _g in self.verlauf_enden:
-            self._form.setRowVisible(box, an)
+    def _history_show(self):
+        on_ = self._is_net() and bool(self.history_.currentData())
+        for box, _b, _g in self.history_ends:
+            self._form.setRowVisible(box, on_)
 
-    def _on_verlauf(self):
-        self._verlauf_zeigen()
+    def _on_history(self):
+        self._history_show()
         self._schedule()
 
-    def _on_biom_ruhe(self):
-        self.biom_ruhe_value.setText(f"{self.biom_ruhe.value()} %")
+    def _on_biome_rest(self):
+        self.biome_rest_value.setText(f"{self.biome_rest.value()} %")
         self._schedule()
 
-    def _on_berge(self):
-        self.berge_value.setText(f"{self.berge.value()} %")
+    def _on_mountains(self):
+        self.mountains_value.setText(f"{self.mountains.value()} %")
         self._schedule()
 
     def _on_mix_changed(self):
@@ -545,7 +545,7 @@ class NewMapPanel(QWidget):
         for key, slider in self.mix_sliders.items():
             self.mix_values[key].setText(f"{100 * slider.value() // total} %")
 
-    def _ist_netz(self) -> bool:
+    def _is_net(self) -> bool:
         return bool(mapgen.TEMPLATES.get(self.template.currentData(), {}).get("netz"))
 
     def _schedule(self):
@@ -571,25 +571,25 @@ class NewMapPanel(QWidget):
             spawn_layout=self.spawn_layout.currentData() or 0,
             cliffs=self.cliffs.value() / 100.0,
             min_biome=self.min_biome.value() / 1000.0,
-            biom_ruhe=self.biom_ruhe.value() / 100.0,
-            grossform=self.grossform.value() / 100.0,
-            gelaende_ruhe=self.gelaende_ruhe.value() / 100.0,
-            lavafels=self.lavafels.value() / 100.0,
+            biome_rest=self.biome_rest.value() / 100.0,
+            large_shape=self.large_shape.value() / 100.0,
+            terrain_rest=self.terrain_rest.value() / 100.0,
+            lava_rock=self.lava_rock.value() / 100.0,
             details=self.details.value() / 100.0,
-            features=[] if self._ist_netz() else self.features.features(),
+            features=[] if self._is_net() else self.features.features(),
             volcanoes=self.volcanoes.value(),
-            vulkane=tuple(f.value() for f in self.vulkan_groessen),
-            **{k: r.value() / 100.0 for k, r in self.deko.items()},
-            verlauf=self.verlauf.currentData() if self._ist_netz() else "",
-            verlauf_boden=tuple(b.currentData() for _x, b, _g in self.verlauf_enden),
-            verlauf_gelaende=tuple(g.value() / 100.0 for _x, _b, g in self.verlauf_enden),
-            berge=self.berge.value() / 100.0,
-            berg_dichte=self.berg_dichte.value() / 100.0,
-            schluchten=self.zonen["schluchten"].value(),
-            taeler=self.zonen["taeler"].value(),
-            hochebenen=self.zonen["hochebenen"].value(),
-            berg_felsen=self.berg_felsen.isChecked(),
-            landschaft=bool(tpl.get("landschaft", False)),
+            volcano_list=tuple(f.value() for f in self.volcano_sizes),
+            **{{"krater": "crater", "risse": "cracks", "truemmer": "rubble"}[k]: r.value() / 100.0 for k, r in self.deco.items()},
+            history_=self.history_.currentData() if self._is_net() else "",
+            history_ground=tuple(b.currentData() for _x, b, _g in self.history_ends),
+            history_terrain=tuple(g.value() / 100.0 for _x, _b, g in self.history_ends),
+            mountains=self.mountains.value() / 100.0,
+            mountain_density=self.mountain_density.value() / 100.0,
+            canyons=self.zones["schluchten"].value(),
+            valleys=self.zones["taeler"].value(),
+            plateaus=self.zones["hochebenen"].value(),
+            mountain_rocks=self.mountain_rocks.isChecked(),
+            landscape=bool(tpl.get("landschaft", False)),
         )
 
     def generated(self) -> mapgen.GeneratedMap | None:
@@ -599,10 +599,10 @@ class NewMapPanel(QWidget):
 
     def _regenerate(self):
         """Karte erzeugen und SOFORT in die grosse Ansicht uebernehmen."""
-        if self._ist_netz():
-            self._netz_start("schnell")
+        if self._is_net():
+            self._net_start("schnell")
             return
-        self.beenden()
+        self.finish_run()
         if self._busy:
             return
         self._busy = True
@@ -610,8 +610,8 @@ class NewMapPanel(QWidget):
         try:
             params = self.params()
             # Karten erzeugt OP2MappingLib. Maps are generated by OP2MappingLib.
-            self._result = maplib.generieren(params)
-            self._gezeigt = None
+            self._result = maplib.generate_map(params)
+            self._shown = None
             self._window.apply_generated_map(self._result, params)
             self.stats.setText(self._summary(self._result))
         except Exception as e:
@@ -624,134 +624,134 @@ class NewMapPanel(QWidget):
     # Gelernter Generator: in einem eigenen Thread, mit Sofortvorschau
     # Learned generator: in its own thread, with an instant preview
 
-    def _netz_start(self, stufe: str):
+    def _net_start(self, level_: str):
         """Skizze und Karte rechnen. Laeuft schon eine Rechnung, wird sie
         abgebrochen und danach neu begonnen.
 
         Compute sketch and map; a running computation is cancelled first."""
         self._timer.stop()
-        if not maplib.gelernt_verfuegbar():
+        if not maplib.learned_available():
             self.stats.setText(tr("newmap.netz_fehlt"))
-            self._netz_knoepfe(False)
+            self._net_buttons(False)
             return
         if self._worker is not None:
-            self._nochmal = stufe
-            self._worker.abbrechen()
+            self._again = level_
+            self._worker.request_cancel()
             return
         params = self.params()
         # Die Skizze dieser Karte weiterverwenden (Neustart nach Abbruch): die
         # Bibliothek malt daraus, ohne sie neu zu rechnen (editor#25). Fuer eine
         # andere Stufe rechnet der Worker die passende Skizze (gut: float-Netze).
         # Reuse this map's sketch; another quality gets its own sketch.
-        sk = self._skizze[1] if self._skizze and self._skizze[0] == params else None
-        if sk is not None and sk.stufe != stufe:
+        sk = self._sketch[1] if self._sketch and self._sketch[0] == params else None
+        if sk is not None and sk.level_ != level_:
             sk = None
-        if sk is None and not (self._skizze and self._skizze[0] == params):
+        if sk is None and not (self._sketch and self._sketch[0] == params):
             # Die alte Vorschau gehoert zu einer anderen Karte.
             # The old preview belongs to another map.
-            self.netz_bild.clear()
-            self._window.grobe_karte_weg()
-        worker = NetzWorker(params, stufe, sk, self.netz_threads.value())
-        worker.skizze_fertig.connect(self._netz_skizze)
-        worker.fortschritt.connect(self._netz_fortschritt)
-        worker.ok.connect(self._netz_fertig)
+            self.net_image.clear()
+            self._window.coarse_map_path()
+        worker = NetWorker(params, level_, sk, self.net_threads.value())
+        worker.sketch_done.connect(self._net_sketch)
+        worker.progress_.connect(self._net_progress)
+        worker.ok.connect(self._net_done)
         worker.err.connect(self.stats.setText)
-        worker.finished.connect(self._netz_ende)
+        worker.finished.connect(self._net_end)
         self._worker = worker
-        self._fortschritt_start = None
+        self._progress_start = None
         # Bis die Skizze steht, meldet die Bibliothek keinen Fortschritt: Balken laeuft.
         # No progress until the sketch is done: busy bar.
-        self.netz_balken.setRange(0, 0)
-        self.netz_balken.setValue(0)
+        self.net_bar.setRange(0, 0)
+        self.net_bar.setValue(0)
         self.stats.setText(tr("newmap.grob_skizze"))
-        self._netz_knoepfe(True)
+        self._net_buttons(True)
         worker.start()
 
-    def _netz_knoepfe(self, rechnet: bool):
-        self.keep_btn.setEnabled(not rechnet)
-        self.netz_gut.setEnabled(not rechnet)
-        self.netz_stop.setEnabled(rechnet)
+    def _net_buttons(self, computes: bool):
+        self.keep_btn.setEnabled(not computes)
+        self.net_good.setEnabled(not computes)
+        self.net_stop.setEnabled(computes)
 
-    def _netz_abbrechen(self):
+    def _net_cancel(self):
         # Auch eine geplante Neuberechnung verwerfen, sonst startet der Timer
         # gleich nach dem Stopp die naechste Rechnung.
         # Also drop a scheduled recomputation, else the timer restarts it.
         self._timer.stop()
-        self._nochmal = None
+        self._again = None
         if self._worker is not None:
-            self._worker.abbrechen()
+            self._worker.request_cancel()
 
-    def _netz_skizze(self, sk):
+    def _net_sketch(self, sk):
         worker = self.sender()
         if worker is not self._worker:
             return
-        self._skizze = (worker.params, sk)
-        bild = np.ascontiguousarray(maplib.skizzenbild(sk))
-        h, w = bild.shape[:2]
-        pix = QPixmap.fromImage(QImage(bild.data, w, h, w * 3,
+        self._sketch = (worker.params, sk)
+        img_ = np.ascontiguousarray(maplib.sketch_image(sk))
+        h, w = img_.shape[:2]
+        pix = QPixmap.fromImage(QImage(img_.data, w, h, w * 3,
                                        QImage.Format_RGB888).copy())
-        self.netz_bild.setPixmap(pix.scaled(
+        self.net_image.setPixmap(pix.scaled(
             max(120, self.width() - 24), 150, Qt.KeepAspectRatio, Qt.FastTransformation))
-        self.netz_balken.setRange(0, 100)
+        self.net_bar.setRange(0, 100)
         p = worker.params
-        if self._gezeigt != p:
+        if self._shown != p:
             # Grobe Karte in die grosse Ansicht, bis die fertige sie ersetzt.
             # Rough map into the main view until the finished one replaces it.
-            self._window.grobe_karte_zeigen(bild, p.width, p.height)
+            self._window.coarse_map_show(img_, p.width, p.height)
             self._window.statusBar().showMessage(tr("newmap.grob_statusleiste"))
         self.stats.setText(tr("newmap.grob_status", pct=0))
 
-    def _netz_fortschritt(self, wert: int):
+    def _net_progress(self, value_: int):
         """Fortschritt der fertigen Karte: Balken und Text mit Restzeit.
         Progress of the finished map: bar and text with the time left."""
         if self.sender() is not self._worker:
             return
-        self.netz_balken.setRange(0, 100)
-        self.netz_balken.setValue(wert)
-        jetzt, anteil = time.monotonic(), wert / 100.0
-        if self._fortschritt_start is None:
-            self._fortschritt_start = (jetzt, anteil)
-        t0, a0 = self._fortschritt_start
-        if anteil - a0 >= 0.03 and anteil < 1.0:
-            rest = (jetzt - t0) / (anteil - a0) * (1.0 - anteil)
-            self.stats.setText(tr("newmap.grob_status_rest", pct=wert,
+        self.net_bar.setRange(0, 100)
+        self.net_bar.setValue(value_)
+        now, share = time.monotonic(), value_ / 100.0
+        if self._progress_start is None:
+            self._progress_start = (now, share)
+        t0, a0 = self._progress_start
+        if share - a0 >= 0.03 and share < 1.0:
+            rest = (now - t0) / (share - a0) * (1.0 - share)
+            self.stats.setText(tr("newmap.grob_status_rest", pct=value_,
                                   rest=f"{int(rest) // 60}:{int(rest) % 60:02d}"))
         else:
-            self.stats.setText(tr("newmap.grob_status", pct=wert))
+            self.stats.setText(tr("newmap.grob_status", pct=value_))
 
-    def _netz_fertig(self, gen):
+    def _net_done(self, gen):
         worker = self.sender()
-        if worker is not self._worker or self._nochmal is not None:
+        if worker is not self._worker or self._again is not None:
             return
         self._result = gen
-        self._gezeigt = worker.params
-        prot = worker.protokoll
+        self._shown = worker.params
+        prot = worker.log
         if prot is None:
             self._window.apply_generated_map(gen, worker.params)
         else:
-            with prot.schritt("Uebernehmen (Karte, Ansicht)"):
+            with prot.step("Uebernehmen (Karte, Ansicht)"):
                 self._window.apply_generated_map(gen, worker.params)
         self.stats.setText(self._summary(gen))
         if prot is not None:
-            prot.abschluss()
+            prot.completion()
 
-    def _netz_ende(self):
+    def _net_end(self):
         worker, self._worker = self._worker, None
         if worker is not None:
             worker.deleteLater()
         # Ohne fertige Karte (Abbruch, Fehler, Neustart) die grobe Karte weg:
         # sichtbar ist wieder die Karte davor. Keine halben Karten.
         # Without a finished map the rough map goes; the previous map shows again.
-        self._window.grobe_karte_weg()
-        self.netz_balken.setRange(0, 100)
-        self._netz_knoepfe(False)
-        stufe, self._nochmal = self._nochmal, None
-        if stufe is not None and self._ist_netz():
-            self._netz_start(stufe)
-        elif worker is not None and worker.abgebrochen:
+        self._window.coarse_map_path()
+        self.net_bar.setRange(0, 100)
+        self._net_buttons(False)
+        level_, self._again = self._again, None
+        if level_ is not None and self._is_net():
+            self._net_start(level_)
+        elif worker is not None and worker.was_canceled:
             self.stats.setText(tr("newmap.netz_abgebrochen"))
 
-    def beenden(self):
+    def finish_run(self):
         """Laufende Rechnung abbrechen und auf ihr Ende warten.
         Cancel a running computation and wait for it."""
         # Geplante Neuberechnung ebenfalls verwerfen: beim Verwerfen des Panels
@@ -759,16 +759,16 @@ class NewMapPanel(QWidget):
         # Drop a scheduled recomputation too: after discarding the panel the
         # timer would otherwise still compute a map into the window.
         self._timer.stop()
-        self._nochmal = None
+        self._again = None
         worker, self._worker = self._worker, None
         if worker is not None:
             worker.blockSignals(True)
-            worker.abbrechen()
+            worker.request_cancel()
             worker.wait()
             worker.deleteLater()
-            self._netz_knoepfe(False)
-            self.netz_balken.setRange(0, 100)
-        self._window.grobe_karte_weg()
+            self._net_buttons(False)
+            self.net_bar.setRange(0, 100)
+        self._window.coarse_map_path()
 
     def _summary(self, gen: mapgen.GeneratedMap) -> str:
         mix = ", ".join(f"{k} {100 * v:.0f} %" for k, v in sorted(gen.family_share.items())
@@ -776,7 +776,7 @@ class NewMapPanel(QWidget):
         parts = [tr("newmap.stat_passable", pct=round(100 * gen.passable_share)), mix]
         if gen.plateau_share > 0.005:
             parts.append(tr("newmap.stat_plateaus", pct=round(100 * gen.plateau_share)))
-        z = gen.zonen
+        z = gen.zones
         if z.get("berge") or z.get("hochebenen"):
             parts.append(tr("newmap.stat_berge", n=z["berge"], h=z["hochebenen"],
                             s=z["schluchten"], pct=round(100 * z["bauplatz"])))

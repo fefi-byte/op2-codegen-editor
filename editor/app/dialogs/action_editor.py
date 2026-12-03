@@ -12,7 +12,7 @@ Else again contain ActionListWidgets (recursive nesting).
 # Der Editor ist auf Module verteilt: action_daten (Konstanten), condition_dialog,
 # action_form (+ action_form_felder, action_form_listen) und action_cards.
 # The editor is split across modules; this one re-exports the public classes.
-from .action_daten import produce_items_for, unit_commands_for  # noqa: F401
+from .action_data import produce_items_for, unit_commands_for  # noqa: F401
 from .condition_dialog import ConditionEditDialog  # noqa: F401
 from .action_form import ActionInlineForm  # noqa: F401
 from .action_cards import ConditionListWidget, ActionListWidget, ActionCard  # noqa: F401

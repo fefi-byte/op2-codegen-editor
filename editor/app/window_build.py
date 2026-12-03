@@ -41,7 +41,7 @@ class _BuildMixin:
         self.building_groups.clear()
         self.reinforce_groups.clear()
         self._next_object_id = 1
-        self._grobe_karte = None          # mit der Szene weg (editor#19)
+        self._coarse_map = None          # mit der Szene weg (editor#19)
         self.scene.clear()
         self.view.rect_select_enabled = False
         self._placement_active = False
@@ -62,7 +62,7 @@ class _BuildMixin:
         # Tiled map image (only the visible part is drawn); the terrain
         # editor reports changed cells to the item.
         self._reset_terrain_state()
-        self._karte_anzeigen()
+        self._map_show()
         self.view.zoom_fit()
         self.statusBar().showMessage(tr("window.status_map_loaded", name=name, w=self.map.width, h=self.map.height))
         self._refresh_overview()
@@ -132,7 +132,7 @@ class _BuildMixin:
         if dlg.exec() == QDialog.Accepted:
             self.players = dlg.players
             self._refresh_player_range()
-            self._objekte_neu_zeichnen()      # Eden/Plymouth-Grafik nachziehen
+            self._objects_new_draw()      # Eden/Plymouth-Grafik nachziehen
             self._refresh_overview()
             self.statusBar().showMessage(tr("window.status_players_configured", n=len(self.players)))
 
@@ -142,31 +142,31 @@ class _BuildMixin:
         self._pending_trigger_index = 0
         self._pending_action_index = -1
         if not self.triggers:
-            self._bearbeiten_oeffnen("triggers", None)
+            self._edit_open("triggers", None)
             return
         idx = max(0, min(idx, len(self.triggers) - 1))
-        b = self._bearbeitung
+        b = self._editing
         if b is None or b["art"] not in ("trigger", "triggers"):
-            self._bearbeiten_oeffnen("trigger", idx)
+            self._edit_open("trigger", idx)
         else:
             self._sidebar_tabs.setCurrentWidget(self.trigger_panel)
-            self._linke_seite.setCurrentIndex(1)
+            self._left_side.setCurrentIndex(1)
         self.trigger_panel.select(idx, aidx)
 
     def edit_conditions(self):
         """Sieg & Niederlage links bearbeiten (ganze Liste)."""
-        b = self._bearbeitung
+        b = self._editing
         if b is not None and b["art"] in ("win", "lose", "conditions"):
             self._sidebar_tabs.setCurrentWidget(self.conditions_panel)
-            self._linke_seite.setCurrentIndex(1)
+            self._left_side.setCurrentIndex(1)
             return
-        self._bearbeiten_oeffnen("conditions", None)
+        self._edit_open("conditions", None)
 
     def edit_groups(self, name=None):
         if name:
-            self._bearbeiten_oeffnen("group", name)
+            self._edit_open("group", name)
         else:
-            self._bearbeiten_oeffnen("groups", None)
+            self._edit_open("groups", None)
 
     def build_mission(self) -> Mission:
         # Bearbeitetes Gelaende bekommt einen eigenen Kartennamen -- muss VOR
@@ -238,7 +238,7 @@ class _BuildMixin:
         )
 
     def show_code(self):
-        self._editor_uebernehmen()
+        self._editor_adopt()
         if self.map is None:
             return
         try:
@@ -263,7 +263,7 @@ class _BuildMixin:
         lay.addWidget(btns)
         dlg.exec()
 
-    def _bauen_und_testen(self):
+    def _build_and_test(self):
         """"In OP2 testen": erst bauen, dann das Spiel mit der frischen DLL starten.
 
         Frueher startete der Knopf nur das Spiel -- mit der zuletzt gebauten
@@ -272,18 +272,18 @@ class _BuildMixin:
 
         "Test in OP2": build first, then start the game with the fresh DLL.
         The button used to start the last built DLL only."""
-        self.do_build(starten=True)
+        self.do_build(start=True)
 
-    def do_build(self, starten: bool = False):
-        self._nach_bau_starten = bool(starten)
-        self._editor_uebernehmen()
+    def do_build(self, start: bool = False):
+        self._after_build_start = bool(start)
+        self._editor_adopt()
         if self.map is None:
             return
         if self.mission_folder is None or not self.mission_folder.is_dir():
             self.save_project_as()
         if self.mission_folder is None or not self.mission_folder.is_dir():
             return
-        if not self._luecken_bestaetigt():
+        if not self._gaps_confirmed():
             return
         self._progress = QProgressDialog(tr("window.build_progress"), None, 0, 0, self)
         self._progress.setWindowTitle("Build")
@@ -298,13 +298,13 @@ class _BuildMixin:
         # tree edits go into the project before building.
         kwargs = self._mission_write_kwargs()
         mission = self.build_mission()
-        self._techtree_nach_speichern(self.mission_folder)
+        self._techtree_after_save(self.mission_folder)
         self._worker = BuildWorker(mission, self.mission_folder, kwargs)
         self._worker.ok.connect(self._build_ok)
         self._worker.err.connect(self._build_err)
         self._worker.start()
 
-    def _luecken_bestaetigt(self) -> bool:
+    def _gaps_confirmed(self) -> bool:
         """Vor dem Bauen: hat der Generator Luecken hinterlassen?
 
         Was der Codegenerator nicht umsetzen kann (Gruppe nicht angelegt,
@@ -320,20 +320,20 @@ class _BuildMixin:
             cpp = generate_levelmain(self.build_mission())
         except Exception:
             return True        # der Build selbst meldet den Fehler ausfuehrlich
-        luecken = [z.strip() for z in cpp.splitlines() if "TODO(editor)" in z]
-        if not luecken:
+        gaps = [z.strip() for z in cpp.splitlines() if "TODO(editor)" in z]
+        if not gaps:
             return True
-        liste = "\n".join(f"- {z[:140]}" for z in luecken[:15])
-        if len(luecken) > 15:
-            liste += "\n- ..."
+        item_list = "\n".join(f"- {z[:140]}" for z in gaps[:15])
+        if len(gaps) > 15:
+            item_list += "\n- ..."
         box = QMessageBox(QMessageBox.Warning, tr("window.build_gaps_title"),
-                          tr("window.build_gaps_text", n=len(luecken), liste=liste),
+                          tr("window.build_gaps_text", n=len(gaps), item_list=item_list),
                           parent=self)
-        trotzdem = box.addButton(tr("window.build_gaps_anyway"), QMessageBox.DestructiveRole)
-        abbrechen = box.addButton(QMessageBox.Cancel)
-        box.setDefaultButton(abbrechen)
+        anyway = box.addButton(tr("window.build_gaps_anyway"), QMessageBox.DestructiveRole)
+        request_cancel = box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(request_cancel)
         box.exec()
-        return box.clickedButton() is trotzdem
+        return box.clickedButton() is anyway
 
     def _build_ok(self, dll):
         self._progress.close()
@@ -370,8 +370,8 @@ class _BuildMixin:
             return
         dests = "\n".join(str(t) for t in targets)
         self.statusBar().showMessage(tr("window.status_build_ok", target=targets[0]))
-        if getattr(self, "_nach_bau_starten", False):
-            self._nach_bau_starten = False
+        if getattr(self, "_after_build_start", False):
+            self._after_build_start = False
             self._launch_op2()
             return
         text = tr("window.build_success_text", n=len(self.objects), target=dests)
@@ -386,7 +386,7 @@ class _BuildMixin:
             QMessageBox.information(self, tr("window.build_success_title"), text)
 
     def _build_err(self, msg):
-        self._nach_bau_starten = False
+        self._after_build_start = False
         self._progress.close()
         self.statusBar().showMessage(tr("window.status_build_failed"))
         QMessageBox.critical(self, tr("window.build_failed_title"), msg)
@@ -395,7 +395,7 @@ class _BuildMixin:
         return CONTENT_ROOT / "op2launcher.exe"
 
     def _launch_op2(self):
-        self._editor_uebernehmen()
+        self._editor_adopt()
         launcher = self._op2launcher_path()
         if not launcher.exists():
             QMessageBox.warning(self, tr("window.launcher_missing_title"),

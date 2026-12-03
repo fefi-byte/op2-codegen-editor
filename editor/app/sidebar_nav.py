@@ -35,14 +35,14 @@ class SidebarNav(QWidget):
         super().__init__(parent)
         self._columns = columns
         self._buttons: list[QPushButton] = []
-        self._gruppe_von: list[str] = []          # je Knopf seine Gruppe
-        self._gruppen: dict[str, QGridLayout] = {}
-        self._titel: dict[str, str] = {}
+        self._group_from: list[str] = []          # je Knopf seine Gruppe
+        self._groups: dict[str, QGridLayout] = {}
+        self._title: dict[str, str] = {}
 
-        self._kopf_widget = QWidget()
-        self._kopf = QVBoxLayout(self._kopf_widget)
-        self._kopf.setContentsMargins(0, 0, 0, 0)
-        self._kopf.setSpacing(2)
+        self._head_widget = QWidget()
+        self._head = QVBoxLayout(self._head_widget)
+        self._head.setContentsMargins(0, 0, 0, 0)
+        self._head.setSpacing(2)
 
         self._group = QButtonGroup(self)
         self._group.setExclusive(True)
@@ -53,45 +53,45 @@ class SidebarNav(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        lay.addWidget(self._kopf_widget)
+        lay.addWidget(self._head_widget)
         lay.addWidget(self._stack, 1)
 
-    def knoepfe_zeigen(self, an: bool) -> None:
+    def buttons_show(self, on_: bool) -> None:
         """Die Umschaltknoepfe ein-/ausblenden (das neue Layout navigiert
         ueber die Missionsgliederung und den Moduswechsel oben)."""
-        self._kopf_widget.setVisible(an)
+        self._head_widget.setVisible(on_)
 
-    def gruppe_anlegen(self, schluessel: str, titel: str) -> None:
+    def group_create(self, key_: str, title_: str) -> None:
         """Eine Gruppe mit Ueberschrift; Reihenfolge = Reihenfolge des Anlegens."""
-        if schluessel in self._gruppen:
+        if key_ in self._groups:
             return
-        label = QLabel(titel)
+        label = QLabel(title_)
         label.setProperty("secondary", "true")
         apply_role(label, "navgruppe")
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(2)
-        self._kopf.addWidget(label)
-        self._kopf.addLayout(grid)
-        self._gruppen[schluessel] = grid
-        self._titel[schluessel] = titel
+        self._head.addWidget(label)
+        self._head.addLayout(grid)
+        self._groups[key_] = grid
+        self._title[key_] = title_
 
-    def _raster_neu(self) -> None:
-        for grid in self._gruppen.values():
+    def _raster_new(self) -> None:
+        for grid in self._groups.values():
             while grid.count():
                 grid.takeAt(0)
-        zaehler: dict[str, int] = {}
-        for i, (btn, g) in enumerate(zip(self._buttons, self._gruppe_von)):
+        counter: dict[str, int] = {}
+        for i, (btn, g) in enumerate(zip(self._buttons, self._group_from)):
             self._group.setId(btn, i)
-            n = zaehler.get(g, 0)
-            self._gruppen[g].addWidget(btn, n // self._columns, n % self._columns)
-            zaehler[g] = n + 1
+            n = counter.get(g, 0)
+            self._groups[g].addWidget(btn, n // self._columns, n % self._columns)
+            counter[g] = n + 1
 
     # --- QTabWidget-kompatible Schnittstelle / QTabWidget-like interface ---
 
-    def addTab(self, widget: QWidget, text: str, gruppe: str = "") -> int:
-        if gruppe not in self._gruppen:
-            self.gruppe_anlegen(gruppe, "")
+    def addTab(self, widget: QWidget, text: str, group_: str = "") -> int:
+        if group_ not in self._groups:
+            self.group_create(group_, "")
         index = self._stack.count()
         button = QPushButton(text)
         button.setCheckable(True)
@@ -99,9 +99,9 @@ class SidebarNav(QWidget):
         apply_role(button, "navtab")
         self._group.addButton(button, index)
         self._buttons.append(button)
-        self._gruppe_von.append(gruppe)
+        self._group_from.append(group_)
         self._stack.addWidget(widget)
-        self._raster_neu()
+        self._raster_new()
         return index
 
     def removeTab(self, index: int) -> None:
@@ -114,11 +114,11 @@ class SidebarNav(QWidget):
         self._stack.removeWidget(widget)
         widget.setParent(None)
         button = self._buttons.pop(index)
-        self._gruppe_von.pop(index)
+        self._group_from.pop(index)
         self._group.removeButton(button)
         button.setParent(None)
         button.deleteLater()
-        self._raster_neu()
+        self._raster_new()
         new_index = min(index, self._stack.count() - 1)
         if new_index >= 0:
             self._stack.setCurrentIndex(new_index)

@@ -14,11 +14,11 @@ from ..common import *
 from ..summary import action_kind_label, action_params_summary
 from ..style import (ACTION_CATEGORY_COLOR, ACTION_SECTION_COLOR, CONDITION_SECTION_COLOR,
                      IF_LOOP_COLOR, SURFACE1, apply_role, tint_button_stylesheet, tint_stylesheet)
-from .action_daten import (
+from .action_data import (
     _NoWheelFilter,
-    schleifen_ref_name,
-    schleifen_var,
-    zaehler_var,
+    loops_ref_name,
+    loops_var,
+    counter_var,
 )
 from .condition_dialog import ConditionEditDialog
 from .action_form import ActionInlineForm
@@ -32,47 +32,47 @@ from PySide6.QtGui import QDrag
 # Zwischenablage fuer Aktionen -- im ganzen Fenster gueltig, also auch von
 # einem Trigger in einen anderen. Immer Kopien, nie die Originale.
 # Action clipboard, valid window-wide (also across triggers); always copies.
-_ABLAGE: dict = {"aktionen": []}
+_STORAGE: dict = {"aktionen": []}
 _MIME = "application/x-op2-aktion"
-_ZIEHEN: dict = {}          # laufender Zug: {"aktion", "liste"}
+_DRAG: dict = {}          # laufender Zug: {"aktion", "liste"}
 
 
-def ablage_setzen(aktionen) -> None:
-    _ABLAGE["aktionen"] = [_copy.deepcopy(a) for a in aktionen]
+def storage_set(act_list) -> None:
+    _STORAGE["aktionen"] = [_copy.deepcopy(a) for a in act_list]
 
 
-def ablage_holen() -> list:
-    return [_copy.deepcopy(a) for a in _ABLAGE["aktionen"]]
+def storage_fetch() -> list:
+    return [_copy.deepcopy(a) for a in _STORAGE["aktionen"]]
 
 
-def ablage_anzahl() -> int:
-    return len(_ABLAGE["aktionen"])
+def storage_count() -> int:
+    return len(_STORAGE["aktionen"])
 
 
 # Aktionen mit Unterlisten (einklappbare Bloecke) und ohne Formular.
 # Actions with sub-lists (collapsible blocks) and without an inline form.
-_BLOECKE = ("if", "byDifficulty")
-_OHNE_FORMULAR = ("if", "noop", "byDifficulty")
+_BLOCKS = ("if", "byDifficulty")
+_WITHOUT_FORM = ("if", "noop", "byDifficulty")
 
 
-def _enthaelt_liste(aktion, liste) -> bool:
+def _contains_list(act, item_list) -> bool:
     """Liegt `liste` (als Objekt) irgendwo in `aktion`? Verhindert, dass ein
     Wenn-Block in sich selbst gezogen wird."""
-    for unter in [getattr(aktion, k, None) for k in SUB_ACTION_LISTS]:
-        if unter is None:
+    for sub_ in [getattr(act, k, None) for k in SUB_ACTION_LISTS]:
+        if sub_ is None:
             continue
-        if unter is liste:
+        if sub_ is item_list:
             return True
-        if any(_enthaelt_liste(k, liste) for k in unter):
+        if any(_contains_list(k, item_list) for k in sub_):
             return True
     return False
 
 
-class _Griff(QLabel):
+class _Handle(QLabel):
     """Anfasser einer Aktionskarte zum Verschieben per Ziehen."""
-    def __init__(self, karte):
+    def __init__(self, map_):
         super().__init__("⠿")
-        self._karte = karte
+        self._map = map_
         self._start = None
         self.setCursor(Qt.OpenHandCursor)
         self.setToolTip(tr("action_editor.tip_drag"))
@@ -91,35 +91,35 @@ class _Griff(QLabel):
         if (e.position().toPoint() - self._start).manhattanLength() < QApplication.startDragDistance():
             return
         self._start = None
-        k = self._karte
-        _ZIEHEN.clear()
-        _ZIEHEN.update({"aktion": k.a, "liste": k.parent_list.actions})
+        k = self._map
+        _DRAG.clear()
+        _DRAG.update({"aktion": k.a, "liste": k.parent_list.actions})
         mime = QMimeData()
         mime.setData(_MIME, b"1")
         drag = QDrag(self)
         drag.setMimeData(mime)
         drag.setPixmap(k.grab().scaledToWidth(min(320, k.width()), Qt.SmoothTransformation))
         drag.exec(Qt.MoveAction)
-        _ZIEHEN.clear()
+        _DRAG.clear()
 
 
-def _layout_leeren(lay):
+def _layout_clear(lay):
     while lay.count():
         item = lay.takeAt(0)
         if item.widget():
             item.widget().deleteLater()
         elif item.layout():
-            _layout_leeren(item.layout())
+            _layout_clear(item.layout())
 
 
-def _klein_knopf(text, farbe=None) -> QPushButton:
+def _small_button(text, color_=None) -> QPushButton:
     """Flacher, niedriger Hinzufuegen-Knopf -- die vollen Knoepfe machten
     verschachtelte Bloecke unnoetig hoch. / Low add button."""
     b = QPushButton(text)
     b.setCursor(Qt.PointingHandCursor)
     b.setMaximumHeight(24)
-    if farbe:
-        b.setStyleSheet(tint_button_stylesheet(farbe) + "QPushButton { padding: 1px 6px; }")
+    if color_:
+        b.setStyleSheet(tint_button_stylesheet(color_) + "QPushButton { padding: 1px 6px; }")
     return b
 
 
@@ -154,15 +154,15 @@ class ConditionListWidget(QWidget):
             if item.widget():
                 item.widget().deleteLater()
             elif item.layout():
-                _layout_leeren(item.layout())
+                _layout_clear(item.layout())
         self.logic.setVisible(len(self.a.conditions) > 1)
-        tiefe = self.ctx.get("foreach_tiefe") if isinstance(self.ctx, dict) else None
+        depth = self.ctx.get("foreach_tiefe") if isinstance(self.ctx, dict) else None
         for c in list(self.a.conditions):
             row = QHBoxLayout()
             text = ((tr("action_editor.not_prefix") + " ") if c.negate else "") + action_condition_summary(c)
-            if c.kind.startswith("loopUnit") and tiefe is not None:
+            if c.kind.startswith("loopUnit") and depth is not None:
                 ref = "<loop:outer>" if getattr(c, "loop_level", "current") == "outer" else "<loop>"
-                name = schleifen_ref_name(ref, tiefe)
+                name = loops_ref_name(ref, depth)
                 if name:
                     # "unit.damage" -> "unit2.damage": der Name, der hier gilt.
                     text = text.replace("unit.", f"{name}.", 1)
@@ -173,59 +173,59 @@ class ConditionListWidget(QWidget):
             rm = QPushButton("✕"); rm.setFixedWidth(28); rm.clicked.connect(lambda _, cc=c: self._remove(cc))
             row.addWidget(edit); row.addWidget(rm)
             self.box.addLayout(row)
-        add = _klein_knopf(tr("action_editor.btn_add_condition"), self._button_color)
+        add = _small_button(tr("action_editor.btn_add_condition"), self._button_color)
         add.clicked.connect(self._add)
         self.box.addWidget(add)
 
     def _set_logic(self, idx):
         self.a.condition_logic = "or" if idx == 1 else "and"
-        karte = self.parent()
-        while karte is not None and not isinstance(karte, ActionCard):
-            karte = karte.parent()
-        if karte is not None:
-            karte._if_zusammenfassung_auffrischen()
+        map_ = self.parent()
+        while map_ is not None and not isinstance(map_, ActionCard):
+            map_ = map_.parent()
+        if map_ is not None:
+            map_._if_summary_refresh()
 
     def _pick_cb(self):
         cb = self.ctx.get("on_punkt_pick") if isinstance(self.ctx, dict) else None
         return cb if callable(cb) else None
 
-    def _nach_dialog(self, dlg, neu):
+    def _after_dialog(self, dlg, new_value):
         self.rebuild()
         cb = self._pick_cb()
-        if dlg.pick_gewuenscht and cb is not None:
-            def danach():
+        if dlg.pick_wanted and cb is not None:
+            def after():
                 try:
                     self.rebuild()
-                    karte = self.parent()
-                    while karte is not None and not isinstance(karte, ActionCard):
-                        karte = karte.parent()
-                    if karte is not None:
-                        karte._if_zusammenfassung_auffrischen()
+                    map_ = self.parent()
+                    while map_ is not None and not isinstance(map_, ActionCard):
+                        map_ = map_.parent()
+                    if map_ is not None:
+                        map_._if_summary_refresh()
                 except RuntimeError:          # Widget inzwischen geloescht
                     pass
-            cb(neu, "point", danach)
+            cb(new_value, "point", after)
 
     def _add(self):
         dlg = ConditionEditDialog(self,
                                   variables=self.ctx.get("variables"),
                                   diff_values=self.ctx.get("diff_values"),
-                                  loop_tiefe=self.ctx.get("foreach_tiefe"),
-                                  kann_picken=self._pick_cb() is not None)
+                                  loop_depth=self.ctx.get("foreach_tiefe"),
+                                  can_pick=self._pick_cb() is not None)
         if dlg.exec() == QDialog.Accepted:
-            neu = dlg.result()
-            self.a.conditions.append(neu)
-            self._nach_dialog(dlg, neu)
+            new_value = dlg.result()
+            self.a.conditions.append(new_value)
+            self._after_dialog(dlg, new_value)
 
     def _edit(self, c):
         dlg = ConditionEditDialog(self, c,
                                   variables=self.ctx.get("variables"),
                                   diff_values=self.ctx.get("diff_values"),
-                                  loop_tiefe=self.ctx.get("foreach_tiefe"),
-                                  kann_picken=self._pick_cb() is not None)
+                                  loop_depth=self.ctx.get("foreach_tiefe"),
+                                  can_pick=self._pick_cb() is not None)
         if dlg.exec() == QDialog.Accepted:
-            neu = dlg.result()
-            self.a.conditions[self.a.conditions.index(c)] = neu
-            self._nach_dialog(dlg, neu)
+            new_value = dlg.result()
+            self.a.conditions[self.a.conditions.index(c)] = new_value
+            self._after_dialog(dlg, new_value)
 
     def _remove(self, c):
         self.a.conditions.remove(c)
@@ -247,19 +247,19 @@ class ActionListWidget(QWidget):
         self.box.setSpacing(4)
         self.setAcceptDrops(True)
         # Einfuege-Strich waehrend des Ziehens / drop indicator
-        self._strich = QFrame(self)
-        self._strich.setFixedHeight(3)
-        self._strich.setStyleSheet("background-color: #89b4fa; border-radius: 1px;")
-        self._strich.hide()
+        self._stroke = QFrame(self)
+        self._stroke.setFixedHeight(3)
+        self._stroke.setStyleSheet("background-color: #89b4fa; border-radius: 1px;")
+        self._stroke.hide()
         self.rebuild()
 
     # --- Struktur geaendert / structure changed -------------------------
-    def _gemeldet(self):
+    def _reported(self):
         cb = self.ctx.get("on_struktur") if isinstance(self.ctx, dict) else None
         if callable(cb):
             cb()
 
-    def _alles_neu(self):
+    def _all_new(self):
         """Ganzen Aktionsbaum neu aufbauen (Verschieben zwischen Listen)."""
         cb = self.ctx.get("neu_aufbauen") if isinstance(self.ctx, dict) else None
         if callable(cb):
@@ -268,76 +268,76 @@ class ActionListWidget(QWidget):
             self.rebuild()
 
     # --- Ziehen und Ablegen / drag and drop -----------------------------
-    def _karten(self):
+    def _maps(self):
         return [self.box.itemAt(i).widget() for i in range(self.box.count())
                 if isinstance(self.box.itemAt(i).widget(), ActionCard)]
 
-    def _index_bei(self, y: int) -> int:
-        for n, k in enumerate(self._karten()):
+    def _index_at(self, y: int) -> int:
+        for n, k in enumerate(self._maps()):
             if y < k.geometry().center().y():
                 return n
-        return len(self._karten())
+        return len(self._maps())
 
-    def _darf(self) -> bool:
-        a = _ZIEHEN.get("aktion")
-        return a is not None and not (a is not None and _enthaelt_liste(a, self.actions))
+    def _may(self) -> bool:
+        a = _DRAG.get("aktion")
+        return a is not None and not (a is not None and _contains_list(a, self.actions))
 
     def dragEnterEvent(self, e):
-        if e.mimeData().hasFormat(_MIME) and self._darf():
+        if e.mimeData().hasFormat(_MIME) and self._may():
             e.acceptProposedAction()
         else:
             e.ignore()
 
     def dragMoveEvent(self, e):
-        if not (e.mimeData().hasFormat(_MIME) and self._darf()):
+        if not (e.mimeData().hasFormat(_MIME) and self._may()):
             e.ignore()
             return
         e.acceptProposedAction()
-        n = self._index_bei(int(e.position().y()))
-        karten = self._karten()
-        if n < len(karten):
-            y = karten[n].geometry().top() - 3
-        elif karten:
-            y = karten[-1].geometry().bottom() + 1
+        n = self._index_at(int(e.position().y()))
+        maps = self._maps()
+        if n < len(maps):
+            y = maps[n].geometry().top() - 3
+        elif maps:
+            y = maps[-1].geometry().bottom() + 1
         else:
             y = 0
-        self._strich.setGeometry(0, max(0, y), self.width(), 3)
-        self._strich.show()
-        self._strich.raise_()
+        self._stroke.setGeometry(0, max(0, y), self.width(), 3)
+        self._stroke.show()
+        self._stroke.raise_()
 
     def dragLeaveEvent(self, e):
-        self._strich.hide()
+        self._stroke.hide()
 
     def dropEvent(self, e):
-        self._strich.hide()
-        if not (e.mimeData().hasFormat(_MIME) and self._darf()):
+        self._stroke.hide()
+        if not (e.mimeData().hasFormat(_MIME) and self._may()):
             e.ignore()
             return
         e.acceptProposedAction()
-        self.verschieben(_ZIEHEN["aktion"], _ZIEHEN["liste"],
-                         self._index_bei(int(e.position().y())))
+        self.move_(_DRAG["aktion"], _DRAG["liste"],
+                         self._index_at(int(e.position().y())))
 
-    def verschieben(self, aktion, quelle: list, index: int):
+    def move_(self, act, source_name: list, index: int):
         """Aktion aus `quelle` an Position `index` dieser Liste setzen."""
-        if _enthaelt_liste(aktion, self.actions):
+        if _contains_list(act, self.actions):
             return
-        alt = next(i for i, x in enumerate(quelle) if x is aktion)
-        if quelle is self.actions and alt < index:
+        old_value = next(i for i, x in enumerate(source_name) if x is act)
+        if source_name is self.actions and old_value < index:
             index -= 1
-        del quelle[alt]
-        self.actions.insert(max(0, min(index, len(self.actions))), aktion)
-        self._alles_neu()
-        self._gemeldet()
+        del source_name[old_value]
+        self.actions.insert(max(0, min(index, len(self.actions))), act)
+        self._all_new()
+        self._reported()
 
-    def einfuegen(self, index: int | None = None):
-        neu = ablage_holen()
-        if not neu:
+    def insert_item(self, index: int | None = None):
+        new_value = storage_fetch()
+        if not new_value:
             return
         if index is None:
             index = len(self.actions)
-        self.actions[index:index] = neu
+        self.actions[index:index] = new_value
         self.rebuild()
-        self._gemeldet()
+        self._reported()
 
     def rebuild(self, expand_last=False):
         while self.box.count():
@@ -346,7 +346,7 @@ class ActionListWidget(QWidget):
                 item.widget().deleteLater()
         for a in list(self.actions):
             self.box.addWidget(ActionCard(a, self, self.ctx))
-        add = _klein_knopf(tr("action_editor.btn_add_action"), self._button_color)
+        add = _small_button(tr("action_editor.btn_add_action"), self._button_color)
         add.clicked.connect(self._add)
         self.box.addWidget(add)
         # Restplatz unten aufsaugen: Karten behalten ihre natuerliche Hoehe,
@@ -384,9 +384,9 @@ class ActionListWidget(QWidget):
 
     def _add(self):
         menu = QMenu(self)
-        if ablage_anzahl():
-            einf = menu.addAction(tr("action_editor.menu_paste", n=ablage_anzahl()))
-            einf.setData("__einfuegen__")
+        if storage_count():
+            ins = menu.addAction(tr("action_editor.menu_paste", n=storage_count()))
+            ins.setData("__einfuegen__")
             menu.addSeparator()
         for gkey, kinds in ACTION_MENU_GROUPS.items():
             sub = menu.addMenu(tr(f"action_groups.{gkey}"))
@@ -406,18 +406,18 @@ class ActionListWidget(QWidget):
             return
         k = picked.data()
         if k == "__einfuegen__":
-            self.einfuegen()
+            self.insert_item()
             return
         if isinstance(k, tuple):
             self.actions.append(TriggerAction(kind="custom", custom_name=k[1]))
             self.rebuild(expand_last=True)
             return
-        neu = TriggerAction(kind=k)
+        new_value = TriggerAction(kind=k)
         if k == "if":
-            neu.unit_type = "mapAny"     # Schleifen-Filter: alle Typen
-        self.actions.append(neu)
+            new_value.unit_type = "mapAny"     # Schleifen-Filter: alle Typen
+        self.actions.append(new_value)
         self.rebuild(expand_last=(k not in ("noop", "if", "byDifficulty")))
-        self._gemeldet()
+        self._reported()
 
     def _pos(self, a) -> int:
         # Ueber die Identitaet suchen: Aktionen sind Datenklassen mit ==,
@@ -427,7 +427,7 @@ class ActionListWidget(QWidget):
     def _remove(self, a):
         del self.actions[self._pos(a)]
         self.rebuild()
-        self._gemeldet()
+        self._reported()
 
     def _move(self, a, delta):
         i = self._pos(a)
@@ -435,69 +435,69 @@ class ActionListWidget(QWidget):
         if 0 <= j < len(self.actions):
             self.actions[i], self.actions[j] = self.actions[j], self.actions[i]
             self.rebuild()
-            self._gemeldet()
+            self._reported()
 
-    def _menue(self, a, knopf):
+    def _menu(self, a, button):
         """Menue einer Aktionskarte: verschieben, kopieren, einfuegen ..."""
         i = self._pos(a)
         m = QMenu(self)
-        hoch = m.addAction(tr("action_editor.menu_up"))
-        hoch.setEnabled(i > 0)
-        runter = m.addAction(tr("action_editor.menu_down"))
-        runter.setEnabled(i < len(self.actions) - 1)
+        high = m.addAction(tr("action_editor.menu_up"))
+        high.setEnabled(i > 0)
+        down = m.addAction(tr("action_editor.menu_down"))
+        down.setEnabled(i < len(self.actions) - 1)
         m.addSeparator()
-        kopieren = m.addAction(tr("action_editor.menu_copy"))
-        ausschneiden = m.addAction(tr("action_editor.menu_cut"))
-        duplizieren = m.addAction(tr("action_editor.menu_duplicate"))
-        einfuegen = m.addAction(tr("action_editor.menu_paste_below", n=ablage_anzahl()))
-        einfuegen.setEnabled(ablage_anzahl() > 0)
+        copy_ = m.addAction(tr("action_editor.menu_copy"))
+        cut = m.addAction(tr("action_editor.menu_cut"))
+        duplicate = m.addAction(tr("action_editor.menu_duplicate"))
+        insert_item = m.addAction(tr("action_editor.menu_paste_below", n=storage_count()))
+        insert_item.setEnabled(storage_count() > 0)
         m.addSeparator()
-        einpacken = m.addAction(tr("action_editor.menu_wrap_if"))
-        auspacken = None
+        pack = m.addAction(tr("action_editor.menu_wrap_if"))
+        unpack = None
         if a.kind == "if" and not a.else_actions:
-            auspacken = m.addAction(tr("action_editor.menu_unwrap_if"))
+            unpack = m.addAction(tr("action_editor.menu_unwrap_if"))
         m.addSeparator()
-        loeschen = m.addAction(tr("action_editor.menu_delete"))
-        gewaehlt = m.exec(knopf.mapToGlobal(knopf.rect().bottomLeft()))
-        if gewaehlt is None:
+        delete = m.addAction(tr("action_editor.menu_delete"))
+        chosen = m.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        if chosen is None:
             return
-        if gewaehlt is hoch:
+        if chosen is high:
             self._move(a, -1)
-        elif gewaehlt is runter:
+        elif chosen is down:
             self._move(a, 1)
-        elif gewaehlt is kopieren:
-            ablage_setzen([a])
-        elif gewaehlt is ausschneiden:
-            ablage_setzen([a])
+        elif chosen is copy_:
+            storage_set([a])
+        elif chosen is cut:
+            storage_set([a])
             self._remove(a)
-        elif gewaehlt is duplizieren:
+        elif chosen is duplicate:
             self.actions.insert(i + 1, _copy.deepcopy(a))
             self.rebuild()
-            self._gemeldet()
-        elif gewaehlt is einfuegen:
-            self.einfuegen(i + 1)
-        elif gewaehlt is einpacken:
+            self._reported()
+        elif chosen is insert_item:
+            self.insert_item(i + 1)
+        elif chosen is pack:
             # Aktion in einen neuen Wenn-Block stecken (Bedingung danach setzen).
             block = TriggerAction(kind="if", unit_type="mapAny", then_actions=[a])
             self.actions[i] = block
             self.rebuild()
-            self._gemeldet()
-        elif auspacken is not None and gewaehlt is auspacken:
+            self._reported()
+        elif unpack is not None and chosen is unpack:
             # Wenn-Block aufloesen: die Dann-Aktionen ruecken an seine Stelle.
             self.actions[i:i + 1] = list(a.then_actions)
             self.rebuild()
-            self._gemeldet()
-        elif gewaehlt is loeschen:
+            self._reported()
+        elif chosen is delete:
             self._remove(a)
 
 
-def _zaehle(aktionen) -> int:
+def _count(act_list) -> int:
     """Aktionen inkl. verschachtelter Wenn-Zweige zaehlen."""
     n = 0
-    for a in aktionen:
+    for a in act_list:
         n += 1
         for k in SUB_ACTION_LISTS:
-            n += _zaehle(getattr(a, k, None) or [])
+            n += _count(getattr(a, k, None) or [])
     return n
 
 
@@ -524,7 +524,7 @@ class ActionCard(QFrame):
         header = QHBoxLayout()
         header.setSpacing(3)
         self._block_btn = None
-        if action.kind in _BLOECKE:
+        if action.kind in _BLOCKS:
             # Wenn-Block einklappbar: zugeklappt bleibt eine Zeile mit der
             # Zusammenfassung. Der Zustand haengt an der Aktion, damit er einen
             # Neuaufbau der Liste (z.B. nach einem Karten-Pick) uebersteht.
@@ -533,17 +533,17 @@ class ActionCard(QFrame):
             self._block_btn = QPushButton()
             self._block_btn.setFixedWidth(24)
             self._block_btn.setToolTip(tr("action_editor.tip_block_toggle"))
-            self._block_btn.clicked.connect(self._block_umschalten)
+            self._block_btn.clicked.connect(self._block_toggle)
             header.addWidget(self._block_btn)
         header.addWidget(self._title_lbl, 1)
         # Verschieben per Ziehen am Griff; Pfeile, Kopieren & Co. im Menue.
         # Drag by the handle; arrows, copy & co. live in the menu.
-        header.insertWidget(0, _Griff(self))
-        mehr = QPushButton("⋯"); mehr.setFixedWidth(26)
-        mehr.setToolTip(tr("action_editor.tip_more"))
-        mehr.clicked.connect(lambda: parent_list._menue(action, mehr))
-        header.addWidget(mehr)
-        if action.kind not in _OHNE_FORMULAR:
+        header.insertWidget(0, _Handle(self))
+        more = QPushButton("⋯"); more.setFixedWidth(26)
+        more.setToolTip(tr("action_editor.tip_more"))
+        more.clicked.connect(lambda: parent_list._menu(action, more))
+        header.addWidget(more)
+        if action.kind not in _WITHOUT_FORM:
             self._toggle_btn = QPushButton("▼"); self._toggle_btn.setFixedWidth(24)
             self._toggle_btn.clicked.connect(self._toggle_form)
             header.addWidget(self._toggle_btn)
@@ -563,8 +563,8 @@ class ActionCard(QFrame):
         lay.addWidget(self._comment_lbl)
         self._refresh_comment()
 
-        if action.kind not in _OHNE_FORMULAR:
-            params = self._mit_schleifennamen(action_params_summary(action))
+        if action.kind not in _WITHOUT_FORM:
+            params = self._with_loop_names(action_params_summary(action))
             self._det = QLabel(params if params else "")
             self._det.setWordWrap(True)
             self._det.setStyleSheet("color: #6c7086; font-size: 10pt; padding: 0 2px 2px 6px;")
@@ -584,52 +584,52 @@ class ActionCard(QFrame):
             # liegen eine "Fuer jede Einheit"-Ebene tiefer, wenn der Block eine
             # solche Schleife ist. Die Ebene reist im Kontext mit.
             # Children of a forEach block sit one loop level deeper.
-            basis = ctx if isinstance(ctx, dict) else {}
-            aussen = int(basis.get("foreach_tiefe", 0) or 0)
+            base = ctx if isinstance(ctx, dict) else {}
+            outer = int(base.get("foreach_tiefe", 0) or 0)
             mode = getattr(action, "loop_mode", "none") or "none"
-            innen = aussen + (1 if mode == "forEach" else 0)
-            z_aussen = int(basis.get("zaehler_tiefe", 0) or 0)
-            z_innen = z_aussen + (1 if mode == "count" else 0)
-            self._tiefe_aussen = aussen
-            self._zaehler_aussen = z_aussen
-            kind_ctx = dict(basis, foreach_tiefe=innen, zaehler_tiefe=z_innen,
-                            block_tiefe=int(basis.get("block_tiefe", 0) or 0) + 1)
+            inner = outer + (1 if mode == "forEach" else 0)
+            z_outer = int(base.get("zaehler_tiefe", 0) or 0)
+            z_inner = z_outer + (1 if mode == "count" else 0)
+            self._depth_outer = outer
+            self._counter_outer = z_outer
+            kind_ctx = dict(base, foreach_tiefe=inner, zaehler_tiefe=z_inner,
+                            block_depth=int(base.get("block_tiefe", 0) or 0) + 1)
             ctx = kind_ctx
             loop_box = self._build_loop_row(action, ctx)
             # Schleifenart sitzt in der Kopfzeile statt in eigener Zeile.
             header.insertWidget(header.indexOf(self._title_lbl) + 1, self._loop_mode)
-            self._if_titel_setzen()
-            self._if_kurz = QLabel("")
-            self._if_kurz.setWordWrap(True)
-            self._if_kurz.setStyleSheet("color: #a6adc8; font-size: 10pt; padding: 0 2px 2px 6px;")
-            lay.addWidget(self._if_kurz)
+            self._if_title_set()
+            self._if_short = QLabel("")
+            self._if_short.setWordWrap(True)
+            self._if_short.setStyleSheet("color: #a6adc8; font-size: 10pt; padding: 0 2px 2px 6px;")
+            lay.addWidget(self._if_short)
             self._if_body = QWidget()
             body = QVBoxLayout(self._if_body)
             body.setContentsMargins(0, 2, 0, 0)
             body.setSpacing(4)
             body.addWidget(loop_box)
             # Welche Schleifen-Einheit gilt hier? Nur innerhalb von Schleifen.
-            teile = []
-            if mode == "forEach" or (mode != "count" and innen >= 1):
-                teile.append(tr("action_editor.loop_here", var=schleifen_var(innen)))
-                if innen >= 2:
-                    teile.append(tr("action_editor.loop_outer_var",
-                                    var=schleifen_var(innen - 1)))
+            parts = []
+            if mode == "forEach" or (mode != "count" and inner >= 1):
+                parts.append(tr("action_editor.loop_here", var=loops_var(inner)))
+                if inner >= 2:
+                    parts.append(tr("action_editor.loop_outer_var",
+                                    var=loops_var(inner - 1)))
             if mode == "count":
-                teile.append(tr("action_editor.loop_here", var=zaehler_var(z_innen)))
-                if z_innen >= 2:
-                    teile.append(tr("action_editor.loop_outer_var",
-                                    var=", ".join(zaehler_var(k) for k in range(z_innen - 1, 0, -1))))
-                if innen >= 1:
-                    teile.append(tr("action_editor.loop_unit_var", var=schleifen_var(innen)))
-            if teile:
-                hinweis = QLabel("   ·   ".join(teile))
-                hinweis.setStyleSheet("color: #a6adc8; font-size: 10pt; padding-left: 2px;")
-                hinweis.setToolTip(tr("action_editor.loop_here_tip"))
-                body.addWidget(hinweis)
+                parts.append(tr("action_editor.loop_here", var=counter_var(z_inner)))
+                if z_inner >= 2:
+                    parts.append(tr("action_editor.loop_outer_var",
+                                    var=", ".join(counter_var(k) for k in range(z_inner - 1, 0, -1))))
+                if inner >= 1:
+                    parts.append(tr("action_editor.loop_unit_var", var=loops_var(inner)))
+            if parts:
+                hint = QLabel("   ·   ".join(parts))
+                hint.setStyleSheet("color: #a6adc8; font-size: 10pt; padding-left: 2px;")
+                hint.setToolTip(tr("action_editor.loop_here_tip"))
+                body.addWidget(hint)
             self._cond_list = ConditionListWidget(action, ctx=ctx, button_color=CONDITION_SECTION_COLOR)
             body.addWidget(self._section(tr("action_editor.lbl_if"), self._cond_list,
-                                         CONDITION_SECTION_COLOR, kopf_extra=self._cond_list.logic))
+                                         CONDITION_SECTION_COLOR, head_extra=self._cond_list.logic))
             body.addWidget(self._section(
                 tr("action_editor.lbl_then"),
                 ActionListWidget(action.then_actions, ctx, button_color=ACTION_SECTION_COLOR),
@@ -641,151 +641,151 @@ class ActionCard(QFrame):
                 tr("action_editor.lbl_else"),
                 ActionListWidget(action.else_actions, ctx, button_color=ACTION_SECTION_COLOR),
                 ACTION_SECTION_COLOR)
-            self._else_btn = _klein_knopf(tr("action_editor.btn_add_else"), ACTION_SECTION_COLOR)
-            self._else_btn.clicked.connect(self._sonst_zeigen)
+            self._else_btn = _small_button(tr("action_editor.btn_add_else"), ACTION_SECTION_COLOR)
+            self._else_btn.clicked.connect(self._otherwise_show)
             body.addWidget(self._else_frame)
             body.addWidget(self._else_btn)
-            hat_sonst = bool(action.else_actions)
-            self._else_frame.setVisible(hat_sonst)
-            self._else_btn.setVisible(not hat_sonst)
+            has_otherwise = bool(action.else_actions)
+            self._else_frame.setVisible(has_otherwise)
+            self._else_btn.setVisible(not has_otherwise)
             lay.addWidget(self._if_body)
-            self._block_anzeigen()
+            self._block_show()
 
         if action.kind == "byDifficulty":
             # Nach Schwierigkeitsgrad: drei Zweige, leere nur als Knopf.
             # By difficulty: three branches, empty ones are just a button.
-            self._if_kurz = QLabel("")
-            self._if_kurz.setWordWrap(True)
-            self._if_kurz.setStyleSheet("color: #a6adc8; font-size: 10pt; padding: 0 2px 2px 6px;")
-            lay.addWidget(self._if_kurz)
+            self._if_short = QLabel("")
+            self._if_short.setWordWrap(True)
+            self._if_short.setStyleSheet("color: #a6adc8; font-size: 10pt; padding: 0 2px 2px 6px;")
+            lay.addWidget(self._if_short)
             self._if_body = QWidget()
             body = QVBoxLayout(self._if_body)
             body.setContentsMargins(0, 2, 0, 0)
             body.setSpacing(4)
-            hinweis = QLabel(tr("action_editor.diff_hint"))
-            hinweis.setWordWrap(True)
-            hinweis.setStyleSheet("color: #a6adc8; font-size: 10pt; padding-left: 2px;")
-            body.addWidget(hinweis)
-            for feld, key in (("hard_actions", "lbl_diff_hard"), ("normal_actions", "lbl_diff_normal"),
+            hint = QLabel(tr("action_editor.diff_hint"))
+            hint.setWordWrap(True)
+            hint.setStyleSheet("color: #a6adc8; font-size: 10pt; padding-left: 2px;")
+            body.addWidget(hint)
+            for field_, key in (("hard_actions", "lbl_diff_hard"), ("normal_actions", "lbl_diff_normal"),
                               ("easy_actions", "lbl_diff_easy")):
-                liste = getattr(action, feld)
-                rahmen = self._section(tr(f"action_editor.{key}"),
-                                       ActionListWidget(liste, ctx, button_color=ACTION_SECTION_COLOR),
+                item_list = getattr(action, field_)
+                frame_ = self._section(tr(f"action_editor.{key}"),
+                                       ActionListWidget(item_list, ctx, button_color=ACTION_SECTION_COLOR),
                                        ACTION_SECTION_COLOR)
-                knopf = _klein_knopf("+ " + tr(f"action_editor.{key}").rstrip(":"), ACTION_SECTION_COLOR)
-                def zeigen(_=False, r=rahmen, k=knopf):
+                button = _small_button("+ " + tr(f"action_editor.{key}").rstrip(":"), ACTION_SECTION_COLOR)
+                def show_(_=False, r=frame_, k=button):
                     r.setVisible(True)
                     k.setVisible(False)
-                knopf.clicked.connect(zeigen)
-                body.addWidget(rahmen)
-                body.addWidget(knopf)
-                rahmen.setVisible(bool(liste))
-                knopf.setVisible(not liste)
+                button.clicked.connect(show_)
+                body.addWidget(frame_)
+                body.addWidget(button)
+                frame_.setVisible(bool(item_list))
+                button.setVisible(not item_list)
             lay.addWidget(self._if_body)
-            self._block_anzeigen()
+            self._block_show()
 
-    def _mit_schleifennamen(self, text: str) -> str:
+    def _with_loop_names(self, text: str) -> str:
         """"<loop>"/"<loop:outer>" in Zusammenfassungen durch den Namen
         ersetzen, der an dieser Stelle gilt (unit, unit2, ...)."""
         if not text or "<loop" not in text:
             return text
-        tiefe = self.ctx.get("foreach_tiefe", 0) if isinstance(self.ctx, dict) else 0
+        depth = self.ctx.get("foreach_tiefe", 0) if isinstance(self.ctx, dict) else 0
         for ref in ("<loop:outer>", "<loop>"):
-            name = schleifen_ref_name(ref, tiefe) or ("⚠ " + tr("action_editor.loop_none_here"))
+            name = loops_ref_name(ref, depth) or ("⚠ " + tr("action_editor.loop_none_here"))
             text = text.replace(f"'{ref}'", name).replace(ref, name)
         return text
 
-    def _if_titel_setzen(self):
+    def _if_title_set(self):
         """Titel nach Schleifenart; verschachtelte Schleifen tragen ihre Ebene
         und den Variablennamen, damit innen und aussen unterscheidbar sind.
         Title by loop mode; nested loops show level and variable name."""
         mode = getattr(self.a, "loop_mode", "none") or "none"
-        aussen = getattr(self, "_tiefe_aussen", 0)
+        outer = getattr(self, "_depth_outer", 0)
         if mode == "forEach":
-            ebene = aussen + 1
-            titel = tr("action_editor.block_foreach", var=schleifen_var(ebene))
-            if ebene >= 2:
-                titel += "  ·  " + tr("action_editor.block_level", n=ebene)
+            layer = outer + 1
+            title_ = tr("action_editor.block_foreach", var=loops_var(layer))
+            if layer >= 2:
+                title_ += "  ·  " + tr("action_editor.block_level", n=layer)
         elif mode == "count":
-            ebene = getattr(self, "_zaehler_aussen", 0) + 1
-            titel = tr("action_editor.block_count_var", var=zaehler_var(ebene))
-            if ebene >= 2:
-                titel += "  ·  " + tr("action_editor.block_level", n=ebene)
+            layer = getattr(self, "_counter_outer", 0) + 1
+            title_ = tr("action_editor.block_count_var", var=counter_var(layer))
+            if layer >= 2:
+                title_ += "  ·  " + tr("action_editor.block_level", n=layer)
         else:
-            titel = tr("action_editor.block_if")
-        self._title_lbl.setText(f"<b>{titel}</b>")
+            title_ = tr("action_editor.block_if")
+        self._title_lbl.setText(f"<b>{title_}</b>")
         # Auswahl-Text der Schleifenart mit dem Namen, den sie bekaeme.
         j = self._loop_mode.findData("count")
         if j >= 0:
             self._loop_mode.setItemText(j, tr("action_editor.loop_kopf_count_var",
-                                              var=zaehler_var(getattr(self, "_zaehler_aussen", 0) + 1)))
+                                              var=counter_var(getattr(self, "_counter_outer", 0) + 1)))
         i = self._loop_mode.findData("forEach")
         if i >= 0:
             self._loop_mode.setItemText(i, tr("action_editor.loop_kopf_foreach_var",
-                                              var=schleifen_var(aussen + 1)))
+                                              var=loops_var(outer + 1)))
 
     # --- Wenn-Block ein-/ausklappen / collapse an if block ---------------
 
-    def _block_zu(self) -> bool:
-        return bool(getattr(self.a, "_ui_zu", False))
+    def _block_to(self) -> bool:
+        return bool(getattr(self.a, "_ui_to", False))
 
-    def _block_umschalten(self):
-        self.a._ui_zu = not self._block_zu()
-        self._block_anzeigen()
+    def _block_toggle(self):
+        self.a._ui_to = not self._block_to()
+        self._block_show()
 
-    def setze_block(self, zu: bool):
-        if self.a.kind in _BLOECKE:
-            self.a._ui_zu = zu
-            self._block_anzeigen()
+    def set_block(self, to: bool):
+        if self.a.kind in _BLOCKS:
+            self.a._ui_to = to
+            self._block_show()
 
-    def _block_anzeigen(self):
-        zu = self._block_zu()
-        self._if_body.setVisible(not zu)
-        self._block_btn.setText("▶" if zu else "▼")
-        self._if_zusammenfassung_auffrischen()
+    def _block_show(self):
+        to = self._block_to()
+        self._if_body.setVisible(not to)
+        self._block_btn.setText("▶" if to else "▼")
+        self._if_summary_refresh()
 
-    def _if_zusammenfassung_auffrischen(self):
-        if self.a.kind not in _BLOECKE:
+    def _if_summary_refresh(self):
+        if self.a.kind not in _BLOCKS:
             return
-        zu = self._block_zu()
-        self._if_kurz.setVisible(zu)
-        if not zu:
+        to = self._block_to()
+        self._if_short.setVisible(to)
+        if not to:
             return
         a = self.a
         if a.kind == "byDifficulty":
-            self._if_kurz.setText(tr("action_editor.kurz_diff", s=_zaehle(a.hard_actions),
-                                     n=_zaehle(a.normal_actions), l=_zaehle(a.easy_actions)))
+            self._if_short.setText(tr("action_editor.kurz_diff", s=_count(a.hard_actions),
+                                     n=_count(a.normal_actions), l=_count(a.easy_actions)))
             return
         verb = " " + (tr("action_editor.kurz_oder") if a.condition_logic == "or"
                       else tr("action_editor.kurz_und")) + " "
-        teile = [((tr("action_editor.not_prefix") + " ") if c.negate else "")
+        parts = [((tr("action_editor.not_prefix") + " ") if c.negate else "")
                  + action_condition_summary(c) for c in a.conditions[:2]]
-        wenn = verb.join(teile) + (" …" if len(a.conditions) > 2 else "")
-        text = tr("action_editor.kurz_if", wenn=wenn or "–", n=_zaehle(a.then_actions))
+        if_part = verb.join(parts) + (" …" if len(a.conditions) > 2 else "")
+        text = tr("action_editor.kurz_if", if_part=if_part or "–", n=_count(a.then_actions))
         if a.else_actions:
-            text += "  ·  " + tr("action_editor.kurz_else", n=_zaehle(a.else_actions))
-        self._if_kurz.setText(text)
+            text += "  ·  " + tr("action_editor.kurz_else", n=_count(a.else_actions))
+        self._if_short.setText(text)
 
-    def _sonst_zeigen(self):
+    def _otherwise_show(self):
         self._else_frame.setVisible(True)
         self._else_btn.setVisible(False)
 
-    def _section(self, title: str, body: QWidget, color: str, kopf_extra=None) -> QWidget:
+    def _section(self, title: str, body: QWidget, color: str, head_extra=None) -> QWidget:
         """Bedingungen-/Aktionen-Unterbereich eines if/for-Blocks, farblich abgehoben.
 
         Conditions/actions sub-section of an if/for block, visually tinted."""
         frame = QFrame()
         frame.setObjectName("abschnitt")
-        frame.setStyleSheet(tint_stylesheet(color, border_px=1, alpha=100, objekt="abschnitt"))
+        frame.setStyleSheet(tint_stylesheet(color, border_px=1, alpha=100, obj="abschnitt"))
         flay = QVBoxLayout(frame)
         flay.setContentsMargins(6, 3, 3, 3)
         flay.setSpacing(3)
-        kopf = QHBoxLayout()
-        kopf.addWidget(QLabel(f"<b>{title}</b>"))
-        if kopf_extra is not None:
-            kopf.addWidget(kopf_extra)
-        kopf.addStretch(1)
-        flay.addLayout(kopf)
+        head_ = QHBoxLayout()
+        head_.addWidget(QLabel(f"<b>{title}</b>"))
+        if head_extra is not None:
+            head_.addWidget(head_extra)
+        head_.addStretch(1)
+        flay.addLayout(head_)
         flay.addWidget(body)
         return frame
 
@@ -901,20 +901,20 @@ class ActionCard(QFrame):
             s.setValue(int(v))
 
         def save(*_a):
-            neu_modus = self._loop_mode.currentData() or "none"
+            new_mode = self._loop_mode.currentData() or "none"
             # Der Typ-Filter stand unsichtbar auf dem Datenklassen-Standard
             # "mapScout": eine frisch auf "je Einheit" gestellte Schleife lief
             # dann nur ueber Scouts. Beim Umschalten auf "Alle" setzen -- vorher
             # konnte niemand Scout bewusst gewaehlt haben (Feld war verborgen).
             # The type filter silently defaulted to mapScout; reset on switch.
-            if neu_modus == "forEach" and action.loop_mode != "forEach" \
+            if new_mode == "forEach" and action.loop_mode != "forEach" \
                     and (self._loop_unit.currentData() or "") == "mapScout":
                 k = self._loop_unit.findData("mapAny")
                 if k >= 0:
                     self._loop_unit.blockSignals(True)
                     self._loop_unit.setCurrentIndex(k)
                     self._loop_unit.blockSignals(False)
-            action.loop_mode = neu_modus
+            action.loop_mode = new_mode
             action.enum_source = self._loop_source.currentData() or "rect"
             action.loop_count = self._loop_count.value()
             action.unit_type = self._loop_unit.currentData() or "mapAny"
@@ -926,8 +926,8 @@ class ActionCard(QFrame):
             # Schleifenart geaendert -> Ebenen und Namen der Kinder stimmen
             # nicht mehr: Liste neu aufbauen (Klappzustand bleibt erhalten).
             # Loop mode changed -> rebuild so child levels/names update.
-            if getattr(self, "_letzter_modus", None) != action.loop_mode:
-                self._letzter_modus = action.loop_mode
+            if getattr(self, "_last_mode", None) != action.loop_mode:
+                self._last_mode = action.loop_mode
                 QTimer.singleShot(0, self.parent_list.rebuild)
 
         def update_vis():
@@ -937,7 +937,7 @@ class ActionCard(QFrame):
             self._loop_fe_row1.setVisible(mode == "forEach")
             self._loop_fe_row2.setVisible(mode == "forEach")
 
-        self._letzter_modus = getattr(action, "loop_mode", "none") or "none"
+        self._last_mode = getattr(action, "loop_mode", "none") or "none"
         self._loop_mode.currentIndexChanged.connect(save)
         self._loop_source.currentIndexChanged.connect(save)
         self._loop_unit.currentIndexChanged.connect(save)
@@ -952,7 +952,7 @@ class ActionCard(QFrame):
         kind = getattr(action, "kind", "noop")
         if kind == "byDifficulty":
             self.setStyleSheet(tint_stylesheet(ACTION_CATEGORY_COLOR.get(kind, SURFACE1),
-                                               border_px=2, objekt="aktionskarte"))
+                                               border_px=2, obj="aktionskarte"))
         elif kind == "if":
             # If-/For-Bloecke: der GANZE Block bekommt eine Umrandung (kein
             # Flaechenhintergrund, keine Einfaerbung der Beschriftungen) --
@@ -963,7 +963,7 @@ class ActionCard(QFrame):
             # loop visible at a glance without looking garish.
             loop_mode = getattr(action, "loop_mode", "none") or "none"
             accent = IF_LOOP_COLOR.get(loop_mode, IF_LOOP_COLOR["none"])
-            self.setStyleSheet(tint_stylesheet(accent, border_px=2, objekt="aktionskarte"))
+            self.setStyleSheet(tint_stylesheet(accent, border_px=2, obj="aktionskarte"))
         else:
             accent = ACTION_CATEGORY_COLOR.get(kind, SURFACE1)
             self.setStyleSheet(
@@ -987,10 +987,10 @@ class ActionCard(QFrame):
 
     def _on_form_changed(self):
         if self._det is not None:
-            self._det.setText(self._mit_schleifennamen(action_params_summary(self.a)))
+            self._det.setText(self._with_loop_names(action_params_summary(self.a)))
         self._refresh_comment()
         if self.a.kind == "if":
-            self._if_titel_setzen()
+            self._if_title_set()
         else:
             self._title_lbl.setText(f"<b>{action_kind_label(self.a.kind)}</b>")
         self._apply_card_style(self.a)
