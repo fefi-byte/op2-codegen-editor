@@ -15,6 +15,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
   object list and never saved). Only the frame and label were removed on the next
   step. Now the whole preview follows the cursor and disappears with Esc or when
   leaving the placing mode.
+- **The mission's map now lies next to the built DLL** (editor#31): Build copied
+  the mission DLL, op2ki.dll and the tech file to the output folder and to OPU,
+  but not the map. A project saved outside the game (`missions/` in the editor)
+  therefore built a mission whose map the game could not find, and it did not
+  start. The project's own map (an edited, even unsaved one included) is now
+  copied next to every DLL copy, where the original looks first; stock maps are
+  left to the game.
 - **World maps (width 512 and up) no longer hang the game at the seam**
   (editor#29, found in op2-ki#49): new maps always got a normal map's clip rect
   (32, 0, width+31, height-2). Outpost 2 treats maps from 512 tiles wide as world
@@ -26,6 +33,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
   as the mission's own map (the original stays untouched).
 
 ### Changed
+- **New projects are saved under `<game>/OPU/base/maps/<project>`** (editor#31),
+  one subfolder per project like the OPU maps (e.g. `AxensHome/mp6_01.map`), so
+  map, tech file and mission sources sit inside the game. Without a game folder
+  that has `OPU/base/maps` the editor keeps using `missions/`. Save as never
+  writes into a foreign folder (an OPU map folder) and names the target folder
+  in its prompt; existing projects elsewhere still open and save in place.
 - **New map, learned generator: the sketch is computed only once** (editor#25,
   OP2MappingLib 0a090dd `om_mapgen_paint_learned`): the library keeps the sketch
   shown as the rough map and paints the finished map from it instead of drawing

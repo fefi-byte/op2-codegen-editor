@@ -359,6 +359,19 @@ class _BuildMixin:
             for t in targets:
                 t.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(dll, t)
+            # Karte neben die DLL (editor#31): das Spiel sucht sie zuerst im
+            # Ordner der DLL. Eine bearbeitete, noch ungespeicherte Karte
+            # kommt vorher ins Projekt, sonst liefe die Mission mit der alten.
+            # The map next to the DLL: the game looks beside the DLL first.
+            # An edited, unsaved map goes into the project first.
+            folder = Path(self.mission_folder)
+            edited = self.terrain_map_bytes()
+            if edited is not None and self.map_name:
+                (folder / self.map_name).write_bytes(edited)
+            game_map = self.res._index.get((self.map_name or "").lower())
+            for src, t in mission_project.map_copies_beside_dll(
+                    folder, self.map_name, game_map, [t.parent for t in targets]):
+                shutil.copy2(src, t)
             # op2-ki (eigenes Projekt): ihre DLL neben die Mission, sonst
             # bleiben die KI-Spieler im Spiel ohne Steuerung.
             # op2-ki (separate project): its DLL next to the mission,

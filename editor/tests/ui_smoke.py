@@ -1614,6 +1614,79 @@ def check_terrain_save(win, app) -> None:
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def check_map_beside_dll(win, app) -> None:
+    """editor#31: Projekte standardmaessig unter OPU/base/maps; beim Bauen
+    liegt die Karte (auch eine ungespeicherte Aenderung) neben jeder DLL.
+
+    Projects default to OPU/base/maps; after a build the map (including an
+    unsaved edit) sits next to every DLL copy. Runs in a temp folder only."""
+    import shutil
+    import tempfile
+    import app.window_build as wb
+    from app.common import CONTENT_ROOT, ROOT
+
+    expected = CONTENT_ROOT / "base" / "maps"
+    if not expected.is_dir():
+        expected = ROOT / "missions"
+    check("Projekt-Vorgabeordner OPU/base/maps (sonst missions/)",
+          win._missions_dir() == expected, str(win._missions_dir()))
+
+    tmp = Path(tempfile.mkdtemp(prefix="op2_ui_smoke_dll_"))
+    old = (wb.CONTENT_ROOT, wb.QMessageBox, win.output_dir, win.mission_folder,
+           getattr(win, "_worker", None), getattr(win, "_progress", None))
+
+    class _Box:
+        Information = 0
+        shown: list = []
+
+        @staticmethod
+        def information(*a, **k):
+            _Box.shown.append(("info", a))
+
+        @staticmethod
+        def warning(*a, **k):
+            _Box.shown.append(("warning", a))
+
+    class _Closes:
+        def close(self):
+            pass
+
+    try:
+        folder = tmp / "missions" / "Karte_neben_DLL"
+        opu, out = tmp / "OPU", tmp / "ausgabe"
+        opu.mkdir()
+        win.mission_name = "Karte neben DLL"
+        win.map_edited = True
+        check("Projekt außerhalb des Spiels gespeichert", win._save_to_folder(folder))
+        pump(app)
+        saved = (folder / win.map_name).read_bytes()
+        # Nach dem Speichern noch etwas aendern: der Bau muss die neue Fassung
+        # mitnehmen. Change something after saving; the build must take it.
+        i = win.map.tile_index(20, 20)
+        win.map.tiles[i] = win.map.tiles[i] ^ 0x20
+        wb.CONTENT_ROOT, wb.QMessageBox = opu, _Box
+        win.output_dir = str(out)
+        win._worker = type("W", (), {"op2ki_dll": None})()
+        win._progress = _Closes()
+        dll = tmp / "gebaut.dll"
+        dll.write_bytes(b"MZ")
+        win._build_ok(str(dll))
+        pump(app)
+        now = win.map.to_bytes()
+        for d in (out, opu):
+            check(f"DLL und Karte liegen zusammen in {d.name}",
+                  (d / win.dll_name).is_file() and (d / win.map_name).is_file())
+            check(f"Karte in {d.name} ist der ungespeicherte Stand",
+                  (d / win.map_name).is_file() and (d / win.map_name).read_bytes() == now
+                  and now != saved)
+        check("Bauen ohne Kopierfehler", not any(k == "warning" for k, _ in _Box.shown),
+              str(_Box.shown))
+    finally:
+        (wb.CONTENT_ROOT, wb.QMessageBox, win.output_dir, win.mission_folder,
+         win._worker, win._progress) = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def check_world_map_clip(win, app) -> None:
     """Weltkarte (512 breit) mit dem Clip-Rechteck einer normalen Karte laden:
     der Editor repariert es, meldet es und schreibt die Karte beim Speichern
@@ -1779,6 +1852,7 @@ def run_checks(win, app) -> None:
     check_new_map_templates(win, app)
     check_coarse_map(win, app)
     check_terrain_save(win, app)
+    check_map_beside_dll(win, app)
     check_world_map_clip(win, app)
     check_status_and_overview(win, app)
     check_techtree(win, app)
