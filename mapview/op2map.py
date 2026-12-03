@@ -49,6 +49,30 @@ CELL_TYPE_BITS = 5
 CELL_TYPE_MASK = 0x1F
 MAPPING_INDEX_MASK = 0x7FF
 
+# Weltkarten (Breite >= 512): kein x-Rand, Umlauf in x. Das Original braucht
+# dafuer das Clip-Rechteck (-1, y1, 0x7FFFFFFF, y2) wie newworld.map; mit dem
+# Rechteck einer normalen Karte (32, y1, Breite+31, y2) haengt die Wegsuche,
+# sobald eine Einheit ueber die Naht x=Breite-1|0 faehrt (editor#29, op2-ki#49).
+# World maps (width >= 512) have no x border and wrap in x. The original needs
+# the clip rect (-1, y1, 0x7FFFFFFF, y2) like newworld.map; with a normal map's
+# rect the engine's path finding hangs as soon as a unit crosses the seam.
+WORLD_MAP_MIN_WIDTH = 512
+WORLD_CLIP_X1 = -1
+WORLD_CLIP_X2 = 0x7FFFFFFF
+
+
+def is_world_width(width: int) -> bool:
+    return width >= WORLD_MAP_MIN_WIDTH
+
+
+def default_clip_rect(width: int, height: int) -> tuple[int, int, int, int]:
+    """Clip-Rechteck fuer eine neue Karte dieser Groesse.
+
+    Clip rect for a new map of this size."""
+    if is_world_width(width):
+        return (WORLD_CLIP_X1, 0, WORLD_CLIP_X2, height - 2)
+    return (32, 0, 31 + width, height - 2)
+
 
 def _decode(raw: bytes) -> str:
     return raw.decode("ascii", "replace")
@@ -178,6 +202,26 @@ class Op2Map:
         # Zwei Altkarten haben ueberzaehlige Saetze hinter dem Zaehler.
         # Two legacy maps carry surplus records behind the counter.
         self.trailing = self._buf[self._pos:]
+
+    @property
+    def is_world_map(self) -> bool:
+        return is_world_width(self.width)
+
+    def fix_world_clip_rect(self) -> bool:
+        """Weltkarte mit dem Rechteck einer normalen Karte reparieren: x1/x2
+        auf -1/0x7FFFFFFF, y1/y2 bleiben. Liefert True, wenn etwas geaendert
+        wurde; normale Karten bleiben immer unberuehrt.
+
+        Repair a world map carrying a normal map's clip rect: x1/x2 become
+        -1/0x7FFFFFFF, y1/y2 stay. Returns True if something changed; normal
+        maps are never touched."""
+        if not self.is_world_map:
+            return False
+        x1, y1, x2, y2 = self.clip_rect
+        if (x1, x2) == (WORLD_CLIP_X1, WORLD_CLIP_X2):
+            return False
+        self.clip_rect = (WORLD_CLIP_X1, y1, WORLD_CLIP_X2, y2)
+        return True
 
     # ------------------------------------------------------------------
     # Schreiben / writing

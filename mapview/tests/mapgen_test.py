@@ -289,6 +289,39 @@ def check_writes_map():
               f"{len(again.tile_groups)}")
 
 
+def check_clip_rect():
+    """Clip-Rechteck: normale Karten wie bisher, Weltkarten (Breite >= 512)
+    mit dem Rechteck des Originals; falsche Weltkarten werden repariert
+    (editor#29).
+
+    Clip rect: normal maps as before, world maps (width >= 512) get the
+    original's rect; wrong world maps are repaired (editor#29)."""
+    raw = map_read("cm02.map")
+    if raw is None:
+        return
+    for w, h in ((64, 64), (128, 256), (256, 128)):
+        m = mapgen.apply_to_map(Op2Map(raw), maplib.generate_map(_par(width=w, height=h, seed=4)))
+        check(f"Clip {w}x{h}: Rechteck wie bisher", m.clip_rect == (32, 0, 31 + w, h - 2),
+              str(m.clip_rect))
+        check(f"Clip {w}x{h}: keine Reparatur", not m.fix_world_clip_rect())
+    m = mapgen.apply_to_map(Op2Map(raw), maplib.generate_map(_par(width=512, height=256, seed=4)))
+    data = m.to_bytes()
+    check("Clip 512x256: Weltkarten-Rechteck", m.clip_rect == (-1, 0, 0x7FFFFFFF, 254), str(m.clip_rect))
+    check("Clip 512x256: steht so in der Datei",
+          Op2Map(data).clip_rect == (-1, 0, 0x7FFFFFFF, 254))
+    check("Clip 512x256: nichts zu reparieren", not Op2Map(data).fix_world_clip_rect())
+    bad = Op2Map(data)
+    bad.clip_rect = (32, 2, 31 + 512, 250)
+    check("Clip 512x256 falsch: wird repariert", bad.fix_world_clip_rect()
+          and bad.clip_rect == (-1, 2, 0x7FFFFFFF, 250), str(bad.clip_rect))
+    world = map_read("newworld.map")
+    if world is not None:
+        nw = Op2Map(world)
+        check("newworld.map: Weltkarte, bleibt unveraendert",
+              nw.is_world_map and not nw.fix_world_clip_rect() and nw.to_bytes() == world,
+              str(nw.clip_rect))
+
+
 def check_grounds():
     from app.grounds import grounds
     b = grounds()
@@ -323,7 +356,7 @@ def check_without_library():
 
 GROUPS = [check_templates_sizes, check_learned_sizes, check_learned_sketch_abort,
            check_learned_from_sketch, check_determinism, check_slider, check_symmetry, check_features,
-           check_writes_map, check_grounds, check_without_library]
+           check_writes_map, check_clip_rect, check_grounds, check_without_library]
 
 
 def main() -> int:

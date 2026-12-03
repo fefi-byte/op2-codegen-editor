@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from op2map import Op2Map
+from op2map import Op2Map, default_clip_rect
 
 
 # Symmetriearten / symmetry modes
@@ -335,7 +335,9 @@ def apply_to_map(base: Op2Map, generated: GeneratedMap) -> Op2Map:
     base.lg_width = int(np.log2(w))
     base.width, base.height = w, h
     base.tiles = [0] * (w * h)
-    base.clip_rect = (32, 0, 31 + w, h - 2)
+    # Weltkarten (Breite >= 512) brauchen ein eigenes Rechteck (editor#29).
+    # World maps (width >= 512) need their own rect (editor#29).
+    base.clip_rect = default_clip_rect(w, h)
     for y in range(h):
         for x in range(w):
             base.set_tile(x, y, int(generated.tiles[y, x]), int(generated.cells[y, x]))

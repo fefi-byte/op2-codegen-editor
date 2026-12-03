@@ -7,6 +7,17 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **World maps (width 512 and up) no longer hang the game at the seam**
+  (editor#29, found in op2-ki#49): new maps always got a normal map's clip rect
+  (32, 0, width+31, height-2). Outpost 2 treats maps from 512 tiles wide as world
+  maps (no x border, wrap in x) and needs (-1, y1, 0x7FFFFFFF, y2) like
+  newworld.map; with the old rect its path finding hangs as soon as a unit
+  crosses x=width-1|0. New 512+ maps now get the world rect; maps below 512 keep
+  exactly the old one. Loading a 512+ map with the wrong rect repairs it, says so
+  in the status bar and marks the map edited, so saving writes the repaired copy
+  as the mission's own map (the original stays untouched).
+
 ### Changed
 - **New map, learned generator: the sketch is computed only once** (editor#25,
   OP2MappingLib 0a090dd `om_mapgen_paint_learned`): the library keeps the sketch

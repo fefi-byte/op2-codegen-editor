@@ -1579,6 +1579,64 @@ def check_terrain_save(win, app) -> None:
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def check_world_map_clip(win, app) -> None:
+    """Weltkarte (512 breit) mit dem Clip-Rechteck einer normalen Karte laden:
+    der Editor repariert es, meldet es und schreibt die Karte beim Speichern
+    als eigene Karte (editor#29).
+
+    Load a 512-wide world map carrying a normal map's clip rect: the editor
+    repairs it, says so and writes it as the mission's own map (editor#29)."""
+    import shutil
+    import tempfile
+    import mapgen
+    from app import maplib
+    from op2map import Op2Map
+
+    folder = Path(tempfile.mkdtemp(prefix="op2_ui_smoke_welt_"))
+    old_search = win._map_search_folder
+    try:
+        gen = maplib.generate_map(mapgen.MapGenParams.from_template(
+            "plains", width=512, height=256, seed=5))
+        m = mapgen.apply_to_map(Op2Map(win._read_map_bytes("cm02.map")), gen)
+        m.clip_rect = (32, 0, 31 + 512, 254)          # wie vor editor#29
+        (folder / "weltkarte_alt.map").write_bytes(m.to_bytes())
+        win._map_search_folder = folder
+        win.load_map("weltkarte_alt.map")
+        pump(app, 30)
+        check("Weltkarte: Clip-Rechteck beim Laden repariert",
+              win.map.clip_rect == (-1, 0, 0x7FFFFFFF, 254), str(win.map.clip_rect))
+        check("Weltkarte: als bearbeitet markiert", win.map_edited)
+        msg = win.statusBar().currentMessage()
+        check("Weltkarte: Hinweis in der Statusleiste", "Clip" in msg, repr(msg))
+        data = win.terrain_map_bytes()
+        check("Weltkarte: gespeicherte Bytes tragen das neue Rechteck",
+              data is not None and Op2Map(data).clip_rect == (-1, 0, 0x7FFFFFFF, 254))
+        win.mission_name = "Weltkarte Smoke"
+        check("Weltkarte: Mission gespeichert", win._save_to_folder(folder))
+        pump(app, 30)
+        saved = folder / win.map_name
+        check("Weltkarte: reparierte Karte als eigene Karte gespeichert",
+              win.map_name != "weltkarte_alt.map" and saved.is_file()
+              and Op2Map(saved.read_bytes()).clip_rect == (-1, 0, 0x7FFFFFFF, 254),
+              win.map_name)
+        check("Weltkarte: Original unangetastet",
+              Op2Map((folder / "weltkarte_alt.map").read_bytes()).clip_rect[0] == 32)
+        win.load_map("cm02.map")
+        pump(app, 30)
+        check("normale Karte: Rechteck unveraendert, nicht bearbeitet",
+              not win.map_edited and win.map.clip_rect[0] == 32, str(win.map.clip_rect))
+    finally:
+        # Die Karte davor lag im schon geloeschten Ordner des Speichertests --
+        # zurueckladen wuerde einen modalen Fehlerdialog oeffnen; es bleibt cm02.
+        # The previous map lived in the save test's deleted folder; reloading it
+        # would open a modal error dialog, so cm02 stays loaded.
+        win._map_search_folder = old_search
+        if win.map_name != "cm02.map":
+            win.load_map("cm02.map")
+            pump(app, 30)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def check_status_and_overview(win, app) -> None:
     win._refresh_overview()
     pump(app)
@@ -1685,6 +1743,7 @@ def run_checks(win, app) -> None:
     check_new_map_templates(win, app)
     check_coarse_map(win, app)
     check_terrain_save(win, app)
+    check_world_map_clip(win, app)
     check_status_and_overview(win, app)
     check_techtree(win, app)
     check_languages()

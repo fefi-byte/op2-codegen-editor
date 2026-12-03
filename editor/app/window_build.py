@@ -65,6 +65,19 @@ class _BuildMixin:
         self._map_show()
         self.view.zoom_fit()
         self.statusBar().showMessage(tr("window.status_map_loaded", name=name, w=self.map.width, h=self.map.height))
+        # Weltkarte (Breite >= 512) mit falschem Clip-Rechteck: reparieren und
+        # als bearbeitet markieren, damit beim Speichern die reparierte Fassung
+        # unter eigenem Namen in den Missionsordner kommt (editor#29).
+        # World map with a wrong clip rect: repair it and mark the map edited,
+        # so saving writes the repaired copy under its own name (editor#29).
+        old_rect = self.map.clip_rect
+        self.map_clip_fixed = self.map.fix_world_clip_rect()
+        if self.map_clip_fixed:
+            self.map_edited = True
+            print(f"{name}: Weltkarten-Clip-Rechteck {old_rect} -> {self.map.clip_rect}",
+                  file=sys.stderr)
+            self.statusBar().showMessage(tr("window.status_map_clip_fixed", name=name,
+                                            w=self.map.width, h=self.map.height))
         self._refresh_overview()
 
     def choose_output(self):

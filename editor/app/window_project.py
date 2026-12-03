@@ -468,6 +468,11 @@ class _ProjectMixin:
             tr("window.status_loaded", path=path, n=len(self.objects),
                g=len(self.building_groups) + len(self.reinforce_groups) + len(self.fight_groups)
                + len(self.mining_groups)))
+        if getattr(self, "map_clip_fixed", False):
+            # Hinweis aus load_map nicht ueberschreiben (editor#29).
+            # Keep load_map's hint visible (editor#29).
+            self.statusBar().showMessage(self.statusBar().currentMessage() + " "
+                                         + tr("window.status_clip_fixed_hint"))
         if error:
             for was, e in error:
                 print(f"Laden: {was} uebersprungen: {type(e).__name__}: {e}",
