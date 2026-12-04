@@ -8,6 +8,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **New map: cliffs no longer end in a straight cut** (editor#39, OML oml#18):
+  maps from "New map" (learned generator) had cliff walls that stopped
+  abruptly along a tile edge, cliff pieces set off against each other and
+  loose cliff scraps. The cause was not the thread split (maps are identical
+  for 1/4/8/16 threads) but tile pairs at cliffs the generator had never seen
+  in the original maps, plus 39 wrong pairs from training. OP2MappingLib
+  (fork, branch lokal) moves to 80200cb, which blocks those pairs: on
+  256x128 fast (seeds 1-8) straight cuts drop from 161 to 5. 1024x512 fast
+  takes about as long as before (42.7 s here, OML measured +4 %). Maps from
+  the same seed differ from earlier versions.
 - **Buildings and units placed in a trigger show up right away, dashed**
   (editor#34): picking the position of a "create building/unit" action on the
   map changed the action, but the map was not redrawn, so the object only
