@@ -18,8 +18,9 @@ and the project follows [Semantic Versioning](https://semver.org/).
   switched off) go to the same log. The GPU only computes quality fast and
   the sketch; "good" stays on the CPU. OP2MappingLib (fork, branch lokal)
   moves to 9518bf5. Releases build op2maplib.dll with the GPU path (Vulkan
-  headers in CI); `vulkan-1.dll` comes with the graphics driver and is not
-  shipped. A local Windows build includes the GPU path when the Vulkan SDK is
+  headers in CI; the local Forgejo build with clang-cl and the headers of
+  libvulkan-dev, `op2ki-version.txt` in the ZIP notes it); `vulkan-1.dll`
+  comes with the graphics driver and is not shipped. A local Windows build includes the GPU path when the Vulkan SDK is
   installed (`VULKAN_SDK`); on Linux see docs/linux.md (`-DOP2MAPLIB_GPU=ON`).
   Without a usable GPU everything runs on the CPU as before.
 

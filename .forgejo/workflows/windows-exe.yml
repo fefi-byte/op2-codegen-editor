@@ -6,7 +6,8 @@
 #    op2-ki main gebaut (cargo, i686-pc-windows-msvc wie die op2-ki-CI),
 #    Herkunft in op2ki-version.txt in der ZIP (editor#16)
 #  - op2maplib.dll x64 per clang-cl aus den Quellen des Submoduls
-#    (GitHub: MSVC x64), C++-Tests unter Wine
+#    (GitHub: MSVC x64), mit GPU-Teil (-DOP2MAPLIB_GPU=ON, Vulkan-Header
+#    aus libvulkan-dev im CT), C++-Tests unter Wine
 #  - Windows-Python 3.11 + PySide6/numpy/Pillow/PyInstaller im eigenen
 #    Wine-Prefix (~/ci-cache-editor/wine, .forgejo/wine-umgebung.sh)
 #  - ZIP + SHA256SUMS, Starttest der EXE unter Wine (Xvfb)
@@ -103,14 +104,31 @@ jobs:
 
       # Gleiche Architektur wie die GitHub-ZIP (x64, 64-bit-Python); Pfad
       # bin/Release/ wie bei MSVC, den erwartet op2editor.spec.
+      # Mit GPU-Teil (Vulkan, editor#41): Header aus libvulkan-dev im CT
+      # (plattformneutral). Nur vulkan/ und vk_video/ in einen eigenen Ordner
+      # verlinken -- /usr/include selbst als Suchpfad wuerde die glibc-Header
+      # vor die Windows-CRT stellen. vulkan-1.dll kommt vom Treiber, nicht in
+      # die ZIP. Pruefung: die DLL muss den Vulkan-Lader kennen.
       # Same architecture as the GitHub ZIP; bin/Release/ as op2editor.spec expects.
-      - name: op2maplib aus den Quellen bauen (clang-cl x64) + Tests unter Wine
+      # With the Vulkan GPU path; only vulkan/ and vk_video/ are linked into an
+      # own include dir (not /usr/include, that would shadow the Windows CRT).
+      - name: op2maplib aus den Quellen bauen (clang-cl x64, mit GPU) + Tests unter Wine
         run: |
+          set -o pipefail
+          vk="$PWD/build-vulkan-include"
+          rm -rf "$vk"; mkdir -p "$vk"
+          ln -s /usr/include/vulkan /usr/include/vk_video "$vk/"
+          test -f "$vk/vulkan/vulkan.h"
           nice cmake -S OP2MappingLib -B build-op2maplib -G "Ninja Multi-Config" \
-            -DCMAKE_TOOLCHAIN_FILE="$PWD/.forgejo/clang-cl.cmake" -DOML_ARCH=x64
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/.forgejo/clang-cl.cmake" -DOML_ARCH=x64 \
+            -DOP2MAPLIB_GPU=ON -DOP2MAPLIB_VULKAN_INCLUDE="$vk"
           nice cmake --build build-op2maplib --config Release
-          "$WINE" build-op2maplib/bin/Release/op2maplib_tests.exe OP2MappingLib/profiles/op2.json
-          sha256sum build-op2maplib/bin/Release/op2maplib.dll
+          dll=build-op2maplib/bin/Release/op2maplib.dll
+          grep -aq vkCreateInstance "$dll" || { echo "op2maplib.dll ohne GPU-Teil" >&2; exit 1; }
+          "$WINE" build-op2maplib/bin/Release/op2maplib_tests.exe OP2MappingLib/profiles/op2.json \
+            | tee oml-test.txt
+          echo "op2maplib.dll: GPU-Teil (Vulkan) eingebaut, $(stat -c %s "$dll") Byte; Test unter Wine: $(grep -m1 "device:" oml-test.txt | sed "s/^ *//")" >> op2ki-version.txt
+          sha256sum "$dll"
 
       - name: EXE bauen (PyInstaller unter Wine)
         run: |
@@ -186,7 +204,7 @@ jobs:
           - Visual Studio Build Tools mit C++ (für den Missions-Build)
           - Outpost 2 (OPU 1.4.1 empfohlen)
 
-          op2maplib.dll: clang-cl x64 aus den Quellen von OP2MappingLib (GitHub-Release: MSVC).
+          op2maplib.dll: clang-cl x64 aus den Quellen von OP2MappingLib, mit GPU-Teil (Vulkan; GitHub-Release: MSVC).
           $(grep '^op2ki.dll:' op2ki-version.txt) -- Details in op2ki-version.txt.
           Pruefsummen in SHA256SUMS.txt.
           EOF
