@@ -75,6 +75,12 @@ and the project follows [Semantic Versioning](https://semver.org/).
   as the mission's own map (the original stays untouched).
 
 ### Changed
+- **New map: the GPU computes faster** (editor#43, OML oml#19):
+  OP2MappingLib (fork, branch lokal) moves to 1a919c7. On the GPU the many
+  small windows of the steps patch, close gaps and mend now run in batches,
+  several per dispatch, instead of one after the other; the map stays the
+  same bit for bit as on the CPU. In the OML measurement 1024x512 fast took
+  42.7 s instead of 65.5 s on the GPU (CPU 89.7 s).
 - **Maps are opened and saved via the File menu** (editor#32): *Open map…*
   (a game map from a list or any `.map` file; asks before discarding map edits
   and placed objects), *Save map* and *Save map as…* for the current map, also
