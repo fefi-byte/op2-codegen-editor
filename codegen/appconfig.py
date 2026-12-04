@@ -13,6 +13,7 @@ Abschnitte:
   [ui]      language   -> Sprache der Oberflaeche: auto (Systemsprache), de, en, ...
             show_grid  -> Kachelgitter ueber der Karte (true/false)
             netz_threads -> Threads des gelernten Kartengenerators, 0 = automatisch
+            rechnen_auf -> Rechnen des gelernten Kartengenerators: automatisch, cpu, gpu
 
 Central INI configuration of the editor (machine-specific paths).
 
@@ -29,6 +30,7 @@ Sections:
   [ui]      language   -> language of the UI: auto (system language), de, en, ...
             show_grid  -> tile grid over the map (true/false)
             netz_threads -> threads of the learned map generator, 0 = automatic
+            rechnen_auf -> where the learned map generator computes: automatisch, cpu, gpu
 """
 from __future__ import annotations
 
@@ -205,6 +207,20 @@ def _cmake_search() -> str | None:
     return None
 
 
+def _vulkan_options() -> list[str]:
+    """CMake-Schalter fuer den GPU-Teil von op2maplib: -DOP2MAPLIB_GPU=ON mit dem
+    Include-Ordner des Vulkan SDK (Umgebung VULKAN_SDK), sonst keine (CPU allein).
+
+    CMake options for op2maplib's GPU path when the Vulkan SDK headers are found."""
+    sdk = os.environ.get("VULKAN_SDK", "").strip()
+    if sdk:
+        for name in ("Include", "include"):
+            inc = Path(sdk) / name
+            if (inc / "vulkan" / "vulkan.h").is_file():
+                return ["-DOP2MAPLIB_GPU=ON", f"-DOP2MAPLIB_VULKAN_INCLUDE={inc}"]
+    return ["-DOP2MAPLIB_GPU=OFF"]
+
+
 def op2maplib_dll_build() -> Path:
     """op2maplib.dll mit CMake aus dem Submodul bauen -> Pfad der DLL.
 
@@ -236,6 +252,10 @@ def op2maplib_dll_build() -> Path:
     arch = "x64" if struct.calcsize("P") == 8 else "Win32"
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     config = [cmake, "-S", str(source_name), "-B", str(target_), "-A", arch, "-DOP2MAPLIB_BUILD_TESTS=OFF"]
+    # GPU-Teil (Vulkan, editor#41) nur, wenn die Vulkan-Header da sind (Vulkan SDK
+    # setzt VULKAN_SDK); vulkan-1.dll bringt der Grafiktreiber mit.
+    # GPU path only when the Vulkan headers are there (the Vulkan SDK sets VULKAN_SDK).
+    config += _vulkan_options()
 
     def run_(cmd):
         return subprocess.run(cmd, capture_output=True, text=True, creationflags=flags)
@@ -513,6 +533,30 @@ def set_net_threads(n: int) -> None:
     if not cp.has_section("ui"):
         cp.add_section("ui")
     cp.set("ui", "netz_threads", str(int(n)))
+    _save(cp)
+
+
+# Rechnen auf (OP2MappingLib-Einstellung "device"): Wert in config.ini -> Nummer.
+# Where the learned generator computes (library setting "device").
+COMPUTE_DEVICES = {"automatisch": 0, "cpu": 1, "gpu": 2}
+
+
+def compute_device() -> int:
+    """[ui] rechnen_auf: 0 automatisch (Vorgabe), 1 CPU, 2 GPU.
+
+    Where the learned map generator computes: 0 automatic (default), 1 CPU, 2 GPU.
+    """
+    val = _load().get("ui", "rechnen_auf", fallback="automatisch").strip().lower()
+    return COMPUTE_DEVICES.get(val, 0)
+
+
+def set_compute_device(device: int) -> None:
+    """Speichert die Wahl 0/1/2 als automatisch/cpu/gpu. / Saves the choice."""
+    names = {v: k for k, v in COMPUTE_DEVICES.items()}
+    cp = _load()
+    if not cp.has_section("ui"):
+        cp.add_section("ui")
+    cp.set("ui", "rechnen_auf", names.get(int(device), "automatisch"))
     _save(cp)
 
 

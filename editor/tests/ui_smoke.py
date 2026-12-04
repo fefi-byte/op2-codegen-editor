@@ -1643,6 +1643,31 @@ def check_coarse_map(win, app) -> None:
           panel._result is not None and np.array_equal(panel._result.tiles, direct_good.tiles)
           and panel._sketch[1].level_ == "gut" and win.map.to_bytes() != map3)
 
+    # 2d) Rechnen auf automatisch / CPU / GPU (editor#41): Auswahl in config.ini
+    # gemerkt, Anzeige was benutzt wurde, gleiche Karte auf CPU und GPU.
+    # Compute on: kept in config.ini, shows what was used, same map either way.
+    import appconfig
+    check("Rechnen auf: drei Eintraege, Vorgabe aus config.ini",
+          panel.net_device.count() == 3
+          and panel.net_device.currentData() == appconfig.compute_device())
+    check("Rechnen auf: Anzeige nach gut (CPU)",
+          "CPU" in panel.net_device_used.text(), repr(panel.net_device_used.text()))
+    old_device = panel.net_device.currentData()
+    maps_device = {}
+    for d in (1, 2):
+        panel.net_device.setCurrentIndex(panel.net_device.findData(d))
+        check(f"Rechnen auf {d}: in config.ini gemerkt", appconfig.compute_device() == d)
+        panel._net_start("schnell")
+        wait_(lambda: panel._worker is None)
+        maps_device[d] = None if panel._result is None else panel._result.tiles.copy()
+        shown = panel.net_device_used.text()
+        check(f"Rechnen auf {d}: Anzeige", ("CPU" in shown) if d == 1
+              else ("GPU " in shown or "CPU (" in shown), repr(shown))
+    check("Rechnen auf: CPU und GPU gleiche Karte",
+          maps_device[1] is not None and maps_device[2] is not None
+          and np.array_equal(maps_device[1], maps_device[2]))
+    panel.net_device.setCurrentIndex(panel.net_device.findData(old_device))
+
     # 3) Andere Groesse, dann Abbruch: Szene wieder auf Kartengroesse.
     compute(4714, (256, 256))
     large = win.scene.sceneRect().width()

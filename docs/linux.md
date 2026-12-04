@@ -75,6 +75,11 @@ cmake --build build
 export OP2MAPLIB_PATH=$PWD/build/lib/libop2maplib.so
 ```
 
+Optional, GPU (Vulkan) for the learned generator: install `libvulkan-dev` (headers) plus
+your GPU's Vulkan driver (e.g. `mesa-vulkan-drivers`) and add `-DOP2MAPLIB_GPU=ON` to the
+first `cmake` line. In *New map* choose *Compute on: automatic / CPU / GPU*; the map is
+the same either way, `logs/neue_karte.log` says what was used.
+
 Quick self-test (a few seconds each, each prints `all checks passed`):
 
 ```sh
@@ -318,6 +323,11 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 export OP2MAPLIB_PATH=$PWD/build/lib/libop2maplib.so
 ```
+
+Optional, GPU (Vulkan) für den gelernten Generator: `libvulkan-dev` (Header) und den
+Vulkan-Treiber der Grafikkarte (z. B. `mesa-vulkan-drivers`) installieren und an die erste
+`cmake`-Zeile `-DOP2MAPLIB_GPU=ON` anhängen. In *Neue Karte* dann *Rechnen auf: automatisch /
+CPU / GPU*; die Karte ist dieselbe, `logs/neue_karte.log` sagt, was benutzt wurde.
 
 Kurzer Selbsttest (je wenige Sekunden, Ausgabe jeweils `all checks passed`):
 

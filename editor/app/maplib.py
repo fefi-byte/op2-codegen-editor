@@ -184,8 +184,8 @@ _HISTORIES = ("n-s", "s-n", "w-o", "o-w", "nw-so", "so-nw", "no-sw", "sw-no", "m
 _HISTORY_GROUND = {"": -1, "mud": 0, "roc": 1, "san": 2}
 
 
-def _settings(params, learned: bool):
-    """MapGenParams -> op2maplib.MapGenerator."""
+def _settings(params, learned: bool, device: int = 0):
+    """MapGenParams -> op2maplib.MapGenerator. `device`: 0 automatisch, 1 CPU, 2 GPU."""
     om = module()
     gen = om.MapGenerator("learned" if learned else "plains")
     values_ = {
@@ -225,6 +225,13 @@ def _settings(params, learned: bool):
         gen.set("spawn_layout", int(getattr(params, "spawn_layout", 0)))
     except KeyError:
         pass
+    # Rechnen auf (editor#41): erst ab OML 9518bf5; die Karte haengt nicht davon ab.
+    # Where the networks run (OML 9518bf5 and newer); the map does not depend on it.
+    if learned:
+        try:
+            gen.set("device", int(device))
+        except KeyError:
+            pass
     gen.set("seed", int(params.seed) & 0xFFFFFFFFFFFFFFFF)
     gen.set_mix({k: float(v) for k, v in params.mix.items() if v > 0} or {"mud": 1.0})
     if not learned:
@@ -370,10 +377,10 @@ def _model_check():
     return m
 
 
-def _learned(params, quality: int, threads: int, progress_, abort, log=None):
+def _learned(params, quality: int, threads: int, progress_, abort, log=None, device: int = 0):
     m = _model_check()
     return _learned_call(
-        lambda t, report: _settings(params, learned=True).generate_learned(
+        lambda t, report: _settings(params, learned=True, device=device).generate_learned(
             profile_(), m, quality, t, report),
         threads, progress_, abort, log)
 
@@ -402,19 +409,19 @@ def sketch_undoable() -> bool:
 
 
 def sketch_(params, threads: int = 0, abort=None, log=None,
-           level_: str = "schnell") -> Sketch:
+           level_: str = "schnell", device: int = 0) -> Sketch:
     """Nur die Skizze, fuer die Vorschau (etwa eine Sekunde bei 128x128); mit
     neuer Bibliothek zum Malen aufgehoben. `stufe`: Stufe, mit der die Karte
     danach gemalt wird ("schnell" oder "gut").
     Only the sketch, kept for painting; `stufe` = the quality painted later."""
     if not sketch_undoable():
-        r = _learned(params, module().LearnedQuality.SKETCH, threads, None, abort, log)
+        r = _learned(params, module().LearnedQuality.SKETCH, threads, None, abort, log, device)
         form = (r.sketch_height, r.sketch_width)
         return Sketch(np.array(r.sketch_walls, np.uint8).reshape(form),
                       np.array(r.sketch_grounds, np.uint8).reshape(form))
     m = _model_check()
     ks = _learned_call(
-        lambda t, report: _settings(params, learned=True).sketch_learned(
+        lambda t, report: _settings(params, learned=True, device=device).sketch_learned(
             profile_(), m, _quality(level_), t, report),
         threads, None, abort, log)
     r = ks.sketch
@@ -426,23 +433,98 @@ def sketch_(params, threads: int = 0, abort=None, log=None,
 
 
 def generate_map_learned(params, level_: str = "schnell", threads: int = 0,
-                       progress_=None, abort=None, log=None, sketch_=None):
+                       progress_=None, abort=None, log=None, sketch_=None, device: int = 0):
     """Karte mit dem gelernten Generator -> mapgen.GeneratedMap.
     `stufe`: "schnell" oder "gut"; `fortschritt(anteil)`, `abbruch()` -> True bricht ab;
     `protokoll`: rechenzeit.Protokoll fuer das Zeitprotokoll (oder None).
     `skizze`: Skizze aus `skizze()` zu genau diesen Parametern: die Karte wird aus
     ihr gemalt, gleich wie ohne, aber ohne die Skizze noch einmal zu rechnen
     (eine Skizze der anderen Stufe rechnet die Bibliothek vorher selbst neu).
-    `skizze`: a sketch of exactly these params; the map is painted from it."""
+    `device`: 0 automatisch, 1 CPU, 2 GPU (gilt auch beim Malen aus der Skizze).
+    `skizze`: a sketch of exactly these params; the map is painted from it.
+    `device`: 0 automatic, 1 CPU, 2 GPU (also when painting from the sketch)."""
     ks = getattr(sketch_, "learned", None)
     if ks is None:
-        r = _learned(params, _quality(level_), threads, progress_, abort, log)
+        r = _learned(params, _quality(level_), threads, progress_, abort, log, device)
         return _result(r, params)
     m = _model_check()
+    # Die Einstellungen mitgeben, damit "device" von jetzt gilt (die Bibliothek
+    # vergleicht alles andere mit der Skizze; "device" aendert die Karte nicht).
+    # Pass the settings so the current "device" applies.
     r = _learned_call(
-        lambda t, report: ks.paint(profile_(), m, _quality(level_), t, report),
+        lambda t, report: ks.paint(profile_(), m, _quality(level_), t, report,
+                                   settings=_settings(params, learned=True, device=device)),
         threads, progress_, abort, log)
     return _result(r, params)
+
+
+# ---------------------------------------------------------------------------
+# Rechnen auf CPU / GPU (editor#41, OML oml#19)
+# Where the learned generator computes
+
+def _lib_has_gpu_path() -> bool:
+    """Ist die geladene Bibliothek mit dem GPU-Teil (OP2MAPLIB_GPU) gebaut?
+    Erkennbar am Namen des Vulkan-Laders, den nur dieser Teil zur Laufzeit oeffnet.
+    Was the loaded library built with the GPU path (it names the Vulkan loader)?"""
+    if "gpu_bau" not in _state:
+        has = False
+        try:
+            data = Path(module()._find_library()).read_bytes()
+            has = b"vulkan-1.dll" in data or b"libvulkan.so.1" in data
+        except Exception:
+            has = False
+        _state["gpu_bau"] = has
+    return _state["gpu_bau"]
+
+
+def gpu_name() -> str:
+    """Name der GPU, die der gelernte Generator nutzt (om_mapgen_gpu_name), oder "".
+
+    "" heisst: Bibliothek ohne GPU-Teil oder zu alt, kein Vulkan, keine passende
+    GPU, oder die GPU hat im Selbsttest anders gerechnet als die CPU und ist fuer
+    diesen Programmlauf aus. Der erste Aufruf oeffnet das Geraet (dauert etwas),
+    daher nicht im Oberflaechen-Thread vor der ersten Rechnung aufrufen.
+
+    Name of the GPU the learned generator uses, or "" (library without GPU path,
+    no Vulkan, no suitable GPU, or switched off after its self test)."""
+    if not is_available():
+        return ""
+    import ctypes
+    lib = getattr(module(), "_lib", None)
+    fn = getattr(lib, "om_mapgen_gpu_name", None) if lib is not None else None
+    if fn is None:
+        return ""
+    fn.restype = ctypes.c_int
+    fn.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+    buf = ctypes.create_string_buffer(256)
+    try:
+        if not fn(buf, len(buf)):
+            return ""
+    except Exception:
+        return ""
+    return buf.value.decode("utf-8", "replace").strip()
+
+
+DEVICE_NAMES = {0: "automatisch", 1: "CPU", 2: "GPU"}
+
+
+def device_used(device: int, level_: str = "schnell") -> str:
+    """Womit der gelernte Generator gerechnet hat (nach der Rechnung aufrufen):
+    "GPU <Name>" oder "CPU" mit Grund. Fuer Panel und Zeitprotokoll.
+
+    What the learned generator computed on (call after the computation)."""
+    if int(device) == 1:
+        return "CPU"
+    if level_ == "gut":
+        # Der GPU-Teil rechnet nur die int8-Netze (schnell, Skizze).
+        # The GPU path only runs the int8 networks (fast, sketch).
+        return "CPU (Stufe gut rechnet nur auf der CPU)"
+    name = gpu_name()
+    if name:
+        return f"GPU {name}"
+    if not _lib_has_gpu_path():
+        return "CPU (Bibliothek ohne GPU-Teil)"
+    return "CPU (keine nutzbare GPU)"
 
 
 _COLORS = np.array([(118, 110, 92), (74, 80, 84), (196, 110, 20), (96, 104, 74),

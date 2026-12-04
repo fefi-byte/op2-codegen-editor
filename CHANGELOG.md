@@ -7,6 +7,22 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **New map: compute on automatic / CPU / GPU** (editor#41, OML oml#19): the
+  learned generator can run its networks on the graphics card (Vulkan), with
+  the same map bit for bit as on the CPU. New choice "Compute on" under the
+  thread count in the New map panel (default automatic, kept in config.ini as
+  `[ui] rechnen_auf`); below it the panel shows what the last computation
+  used (GPU name or CPU with the reason), and `logs/neue_karte.log` notes the
+  choice and the result. Messages of the library (GPU self test differs, GPU
+  switched off) go to the same log. The GPU only computes quality fast and
+  the sketch; "good" stays on the CPU. OP2MappingLib (fork, branch lokal)
+  moves to 9518bf5. Releases build op2maplib.dll with the GPU path (Vulkan
+  headers in CI); `vulkan-1.dll` comes with the graphics driver and is not
+  shipped. A local Windows build includes the GPU path when the Vulkan SDK is
+  installed (`VULKAN_SDK`); on Linux see docs/linux.md (`-DOP2MAPLIB_GPU=ON`).
+  Without a usable GPU everything runs on the CPU as before.
+
 ### Fixed
 - **New map: cliffs no longer end in a straight cut** (editor#39, OML oml#18):
   maps from "New map" (learned generator) had cliff walls that stopped

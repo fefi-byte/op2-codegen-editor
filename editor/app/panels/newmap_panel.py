@@ -355,6 +355,25 @@ class NewMapPanel(QWidget):
         self.net_threads.valueChanged.connect(appconfig.set_net_threads)
         thread_row.addWidget(self.net_threads, 1)
         net.addLayout(thread_row)
+        # Rechnen auf automatisch / CPU / GPU (editor#41, OML "device"); darunter,
+        # womit die letzte Rechnung lief (GPU-Name oder CPU).
+        # Compute on automatic / CPU / GPU; below it, what the last computation used.
+        device_row = QHBoxLayout()
+        device_row.addWidget(QLabel(tr("newmap.lbl_rechnen_auf")))
+        self.net_device = QComboBox()
+        for key, value_ in (("newmap.rechnen_auto", 0), ("newmap.rechnen_cpu", 1),
+                            ("newmap.rechnen_gpu", 2)):
+            self.net_device.addItem(tr(key), value_)
+        self.net_device.setToolTip(tr("newmap.rechnen_auf_hint"))
+        self.net_device.setCurrentIndex(max(0, self.net_device.findData(appconfig.compute_device())))
+        self.net_device.currentIndexChanged.connect(
+            lambda _i: appconfig.set_compute_device(self.net_device.currentData()))
+        device_row.addWidget(self.net_device, 1)
+        net.addLayout(device_row)
+        self.net_device_used = QLabel("")
+        self.net_device_used.setWordWrap(True)
+        self.net_device_used.setProperty("secondary", "true")
+        net.addWidget(self.net_device_used)
         self.net_box.setVisible(False)
         root.addWidget(self.net_box)
 
@@ -655,7 +674,8 @@ class NewMapPanel(QWidget):
             # The old preview belongs to another map.
             self.net_image.clear()
             self._window.coarse_map_path()
-        worker = NetWorker(params, level_, sk, self.net_threads.value())
+        worker = NetWorker(params, level_, sk, self.net_threads.value(),
+                           int(self.net_device.currentData()))
         worker.sketch_done.connect(self._net_sketch)
         worker.progress_.connect(self._net_progress)
         worker.ok.connect(self._net_done)
@@ -736,6 +756,8 @@ class NewMapPanel(QWidget):
             with prot.step("Uebernehmen (Karte, Ansicht)"):
                 self._window.apply_generated_map(gen, worker.params)
         self.stats.setText(self._summary(gen))
+        if worker.device_used:
+            self.net_device_used.setText(tr("newmap.rechnen_benutzt", was=worker.device_used))
         if prot is not None:
             prot.completion()
 

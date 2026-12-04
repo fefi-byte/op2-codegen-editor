@@ -30,14 +30,28 @@ jobs:
           git -C op2-ki checkout --quiet "$t"
           echo "op2-ki $t"
 
+      # Vulkan-Header fuer den GPU-Teil des gelernten Generators (editor#41, oml#19):
+      # nur die Header; vulkan-1.dll bringt der Grafiktreiber mit und wird NICHT
+      # mitgeliefert. Ohne GPU/Treiber rechnet die DLL wie bisher auf der CPU.
+      # Vulkan headers for the learned generator's GPU path: headers only, the
+      # driver brings vulkan-1.dll (not shipped); without a GPU it runs on the CPU.
+      - name: Vulkan-Header
+        uses: actions/checkout@v4
+        with:
+          repository: KhronosGroup/Vulkan-Headers
+          ref: v1.4.309
+          path: vulkan-headers
+
       # op2maplib.dll aus den Quellen des Submoduls bauen (nicht die fertige
-      # DLL des Submoduls mitliefern) und testen; op2editor.spec buendelt sie.
+      # DLL des Submoduls mitliefern), mit GPU-Teil, und testen; op2editor.spec buendelt sie.
       # Build op2maplib.dll from the submodule's sources (instead of shipping
-      # the submodule's prebuilt DLL) and test it; op2editor.spec bundles it.
+      # the submodule's prebuilt DLL), with the GPU path, and test it.
       - name: op2maplib aus den Quellen bauen
         shell: pwsh
         run: |
-          cmake -S OP2MappingLib -B build-op2maplib -A x64
+          cmake -S OP2MappingLib -B build-op2maplib -A x64 -DOP2MAPLIB_GPU=ON `
+                "-DOP2MAPLIB_VULKAN_INCLUDE=$PWD\vulkan-headers\include"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build-op2maplib --config Release
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           build-op2maplib\bin\Release\op2maplib_tests.exe OP2MappingLib\profiles\op2.json

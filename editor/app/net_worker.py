@@ -24,12 +24,17 @@ class NetWorker(QThread):
     ok = Signal(object)
     err = Signal(str)
 
-    def __init__(self, params, level_: str, sketch_=None, threads: int = 0):
+    def __init__(self, params, level_: str, sketch_=None, threads: int = 0, device: int = 0):
         super().__init__()
         self.params = params
         self.level_ = level_
         self.sketch_ = sketch_
         self.threads = threads
+        # Rechnen auf: 0 automatisch, 1 CPU, 2 GPU (editor#41); `benutzt` danach
+        # "GPU <Name>" oder "CPU ..." fuer die Anzeige im Panel.
+        # Where to compute; `device_used` tells afterwards what was used.
+        self.device = device
+        self.device_used = ""
         self.was_canceled = False
         self._stop = False
         self.log: compute_time.Log | None = None
@@ -45,10 +50,11 @@ class NetWorker(QThread):
                                         f"Seed {p.seed}")
             self.log = prot
             prot.note(f"Bibliothek {maplib.library_info()}")
+            prot.note(f"Rechnen auf: {maplib.DEVICE_NAMES.get(self.device, self.device)}")
             sk = self.sketch_
             if sk is None or sk.level_ != self.level_:
                 with prot.step("Skizze (Vorschau)"):
-                    sk = maplib.sketch_(p, self.threads, halt, prot, self.level_)
+                    sk = maplib.sketch_(p, self.threads, halt, prot, self.level_, self.device)
             else:
                 prot.note("Skizze weiterverwendet")
             self.sketch_done.emit(sk)
@@ -57,7 +63,11 @@ class NetWorker(QThread):
             with prot.step(step):
                 gen = maplib.generate_map_learned(
                     p, self.level_, self.threads,
-                    lambda a: self.progress_.emit(int(100 * a)), halt, prot, sk)
+                    lambda a: self.progress_.emit(int(100 * a)), halt, prot, sk, self.device)
+            # Erst nach der Rechnung: ein Selbsttest-Fehler schaltet die GPU dabei ab.
+            # Only afterwards: a failed self test switches the GPU off during the run.
+            self.device_used = maplib.device_used(self.device, self.level_)
+            prot.note(f"Gerechnet auf: {self.device_used}")
             self.ok.emit(gen)
         except maplib.Canceled:
             self.was_canceled = True

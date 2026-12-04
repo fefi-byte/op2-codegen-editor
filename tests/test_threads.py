@@ -122,7 +122,7 @@ def test_log_line_and_handover(monkeypatch, threads, line):
     monkeypatch.setattr(maplib, "model_", lambda: object())
     monkeypatch.setattr(maplib, "module", lambda: Om)
     monkeypatch.setattr(maplib, "profile_", lambda: None)
-    monkeypatch.setattr(maplib, "_settings", lambda p, learned: Setting())
+    monkeypatch.setattr(maplib, "_settings", lambda p, learned, device=0: Setting())
     prot = _Prot()
     assert maplib._learned(None, 1, threads, None, None, prot) == "ok"
     assert arrived == [16 if threads == 0 else threads]

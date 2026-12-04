@@ -130,6 +130,31 @@ def check_learned_sketch_abort():
     check("Stufe gut liefert eine Karte", good.tiles.shape == (64, 64))
 
 
+def check_learned_device():
+    """Rechnen auf CPU (1) und GPU (2) und automatisch (0) gibt dieselbe Karte
+    (editor#41, OML oml#19), direkt und aus der Skizze; ohne GPU-Teil oder ohne
+    GPU rechnet 2 auf der CPU. Die Anzeige sagt, was benutzt wurde.
+    CPU, GPU and automatic give the same map; without a GPU, 2 runs on the CPU."""
+    if not maplib.learned_available():
+        return
+    p = _par("netz", width=64, height=64, seed=11)
+    maps = {}
+    for d in (1, 2, 0):
+        gen = maplib.generate_map_learned(p, "schnell", 2, device=d)
+        sk = maplib.sketch_(p, 2, device=d)
+        from_sketch = maplib.generate_map_learned(p, "schnell", 2, sketch_=sk, device=d)
+        maps[d] = gen.tiles
+        check(f"Rechnen auf {maplib.DEVICE_NAMES[d]}: aus der Skizze gleich",
+              np.array_equal(gen.tiles, from_sketch.tiles))
+    used = maplib.device_used(2)
+    check("Rechnen auf CPU/GPU/automatisch: gleiche Karte",
+          np.array_equal(maps[1], maps[2]) and np.array_equal(maps[1], maps[0]), used)
+    check("Anzeige: CPU bei Rechnen auf CPU", maplib.device_used(1) == "CPU")
+    check("Anzeige: Stufe gut auf der CPU", maplib.device_used(2, "gut").startswith("CPU"))
+    check("Anzeige: GPU mit Namen oder CPU mit Grund",
+          (used.startswith("GPU ") and len(used) > 4) or used.startswith("CPU ("), used)
+
+
 def check_learned_from_sketch():
     """Karte aus der aufgehobenen Skizze (editor#25) = Karte direkt, bitgleich,
     fuer beide Stufen; auch nach einem Abbruch beim Malen und fuer eine Skizze
@@ -355,7 +380,7 @@ def check_without_library():
 
 
 GROUPS = [check_templates_sizes, check_learned_sizes, check_learned_sketch_abort,
-           check_learned_from_sketch, check_determinism, check_slider, check_symmetry, check_features,
+           check_learned_from_sketch, check_learned_device, check_determinism, check_slider, check_symmetry, check_features,
            check_writes_map, check_clip_rect, check_grounds, check_without_library]
 
 
