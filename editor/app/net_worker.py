@@ -9,6 +9,10 @@ from .common import *
 from . import maplib, compute_time
 
 
+# Name des Skizzen-Schritts im Zeitprotokoll. Name of the sketch step in the log.
+SKETCH_STEP = "Skizze (Vorschau)"
+
+
 class NetWorker(QThread):
     """Rechnet erst die Skizze (grobe Karte, editor#19), dann malt sie die Karte
     aus genau dieser Skizze (editor#25, keine zweite Skizze); abbrechbar. Eine
@@ -35,6 +39,11 @@ class NetWorker(QThread):
         # Where to compute; `device_used` tells afterwards what was used.
         self.device = device
         self.device_used = ""
+        # Nach der Rechnung (editor#45): Hash der fertigen Karte (16 Hex wie OML
+        # bench_learned), Dauer der Skizze in Sekunden oder None (weiterverwendet).
+        # After the run: map hash, sketch seconds or None when the sketch was reused.
+        self.map_hash = ""
+        self.sketch_seconds: float | None = None
         self.was_canceled = False
         self._stop = False
         self.log: compute_time.Log | None = None
@@ -58,8 +67,9 @@ class NetWorker(QThread):
             # The sketch's runs count only when it was drawn in this run.
             sketch_runs = None
             if sk is None or sk.level_ != self.level_:
-                with prot.step("Skizze (Vorschau)"):
+                with prot.step(SKETCH_STEP):
                     sk = maplib.sketch_(p, self.threads, halt, prot, self.level_, self.device)
+                self.sketch_seconds = prot.step_time(SKETCH_STEP)
                 sketch_runs = sk.net_runs
                 prot.note(f"Netzlaeufe Skizze: {maplib.runs_text(sketch_runs)}")
             else:
@@ -79,6 +89,10 @@ class NetWorker(QThread):
             runs = maplib.add_runs(sketch_runs, gen.net_runs)
             self.device_used = maplib.device_used(self.device, self.level_, runs)
             prot.note(f"Gerechnet auf: {self.device_used}")
+            # Hash der fertigen Karte, wie OML bench_learned (editor#45).
+            # Hash of the finished map, as OML's bench_learned prints it.
+            self.map_hash = maplib.map_hash(gen.tiles)
+            prot.note(f"Hash: {self.map_hash}")
             self.ok.emit(gen)
         except maplib.Canceled:
             self.was_canceled = True

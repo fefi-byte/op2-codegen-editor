@@ -289,8 +289,22 @@ class Log:
     def note(self, text: str) -> None:
         self.notes.append(text)
 
-    def completion(self, name: str = "gesamt") -> None:
+    def elapsed(self) -> float:
+        """Sekunden seit Beginn der Rechnung. Seconds since the start."""
+        return time.perf_counter() - self.t0
+
+    def step_time(self, name: str) -> float | None:
+        """Dauer eines Schritts in Sekunden oder None. Duration of a step or None."""
+        for n, s in self.times:
+            if n == name:
+                return s
+        return None
+
+    def completion(self, name: str = "gesamt") -> float:
+        """Protokoll abschliessen -> Gesamtzeit in Sekunden. Close the log -> total seconds."""
+        total = self.elapsed()
         line_list = [f"    {t}\n" for t in self.notes]
         line_list += [f"    {n:<34} {s:9.2f} s\n" for n, s in self.times]
-        line_list.append(f"    {name:<34} {time.perf_counter() - self.t0:9.2f} s\n")
+        line_list.append(f"    {name:<34} {total:9.2f} s\n")
         write_("--- Editor:\n" + "".join(line_list))
+        return total

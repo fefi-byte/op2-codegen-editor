@@ -1697,6 +1697,36 @@ def check_coarse_map(win, app) -> None:
           and "Netzlaeufe Malen: GPU 0," in notes, repr(notes[-300:]))
     check("Skizze GPU, Malen CPU: gleiche Karte",
           panel._result is not None and np.array_equal(panel._result.tiles, maps_device[1]))
+    # 2f) Hash der fertigen Karte und Zeiten (editor#45): unter 'Gerechnet auf',
+    # markierbar, Kopieren-Knopf, Hash-Zeile im Zeitprotokoll; weiterverwendete
+    # Skizze -> "Skizze weiterverwendet". Map hash and timings below 'Computed on'.
+    from app.i18n import tr as _tr
+    info = panel.net_info.text()
+    want_hash = maplib.map_hash(panel._result.tiles) if panel._result is not None else "?"
+    check("Info: Hash der Karte (16 Hex) und gesamt, Skizze weiterverwendet",
+          len(worker.map_hash) == 16 and worker.map_hash == want_hash
+          and _tr("newmap.info_hash", hash=want_hash) in info
+          and _tr("newmap.info_skizze_weiter") in info and worker.sketch_seconds is None
+          and _tr("newmap.info_gesamt", s="#").split("#")[0] in info, repr(info))
+    check("Info: Zeitprotokoll mit Hash-Zeile", f"Hash: {worker.map_hash}" in notes, repr(notes[-200:]))
+    check("Info: markierbar", bool(panel.net_info.textInteractionFlags() & Qt.TextSelectableByMouse))
+    check("Info: gleiche Karte GPU/CPU -> gleicher Hash",
+          maps_device[2] is not None and maplib.map_hash(maps_device[2]) == worker.map_hash)
+    panel._sketch = None
+    panel._net_start("schnell")
+    worker = panel._worker
+    wait_(lambda: panel._worker is None)
+    info = panel.net_info.text()
+    check("Info: frische Skizze -> Skizzenzeit und gesamt",
+          worker.sketch_seconds is not None and worker.sketch_seconds > 0
+          and _tr("newmap.info_skizze_weiter") not in info
+          and _tr("newmap.info_skizze", s=panel._seconds(worker.sketch_seconds)) in info, repr(info))
+    QApplication.clipboard().clear()
+    check("Info: Kopieren-Knopf aktiv", panel.net_info_copy.isEnabled())
+    panel.net_info_copy.click()
+    clip = QApplication.clipboard().text()
+    check("Info: Kopieren legt Rechenort, Hash und Zeiten ab",
+          worker.map_hash in clip and panel.net_device_used.text() in clip, repr(clip))
     panel.net_device.setCurrentIndex(panel.net_device.findData(old_device))
 
     # 3) Andere Groesse, dann Abbruch: Szene wieder auf Kartengroesse.

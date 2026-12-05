@@ -575,6 +575,38 @@ def device_used(device: int, level_: str = "schnell",
     return _cpu_reason(device, level_)
 
 
+_FNV_OFFSET = 1469598103934665603   # Startwert wie OML hashGrid (nicht der Standard-FNV-Wert) / as OML
+_FNV_PRIME = 1099511628211
+_FNV_MASK = 0xFFFFFFFFFFFFFFFF
+
+
+def map_hash(tiles) -> str:
+    """Hash der fertigen Karte (editor#45): 64-bit FNV-1a ueber jede Kachel
+    (tileMappingIndex, zeilenweise) als 4 Bytes little-endian, 16 Hex-Stellen.
+    Derselbe Wert wie in OML tools/bench_learned und den OML-Tests (hashGrid),
+    zum Vergleich von CPU/GPU, Seeds und Fehlerberichten. OML hat dafuer keine
+    oeffentliche Funktion, darum hier nachgerechnet.
+
+    Hash of the finished map: FNV-1a 64 over each tile as 4 little-endian
+    bytes, 16 hex digits -- the value OML's bench_learned and tests print."""
+    values = np.asarray(tiles).reshape(-1).astype(np.int64).tolist()
+    h, p, m = _FNV_OFFSET, _FNV_PRIME, _FNV_MASK
+    if values and min(values) >= 0 and max(values) < 0x10000:
+        # Kacheln < 65536: die oberen zwei Bytes sind 0 (xor 0 aendert nichts),
+        # also nach dem zweiten Byte dreimal mit der Primzahl malnehmen.
+        # Tiles < 65536: the upper two bytes are 0, so multiply by prime^3.
+        p3 = pow(p, 3, 1 << 64)
+        for v in values:
+            h = ((h ^ (v & 0xFF)) * p) & m
+            h = ((h ^ (v >> 8)) * p3) & m
+    else:
+        for v in values:
+            v &= 0xFFFFFFFF
+            for b in range(4):
+                h = ((h ^ ((v >> (8 * b)) & 0xFF)) * p) & m
+    return f"{h:016x}"
+
+
 def runs_text(runs: tuple[int, int] | None) -> str:
     """Netzlaeufe fuer das Zeitprotokoll. Network runs for the timing log."""
     if runs is None:

@@ -423,7 +423,54 @@ def check_without_library():
     check("ohne Bibliothek: Malen meldet es", "malen OP2MappingLib nicht verfuegbar" in output)
 
 
-GROUPS = [check_templates_sizes, check_learned_sizes, check_learned_sketch_abort,
+def _fnv1a64_reference(values) -> str:
+    """Wie OML bench_learned/hashGrid: jeder Wert 4 Bytes little-endian."""
+    h = 1469598103934665603
+    for v in values:
+        for b in int(v).to_bytes(4, "little", signed=False):
+            h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    return f"{h:016x}"
+
+
+def check_map_hash():
+    """Hash der fertigen Karte (editor#45) = OML-Hash (FNV-1a 64, 16 Hex):
+    gegen die Goldvektoren von OML und eine einfache Nachrechnung.
+    Map hash equals OML's hash: against OML's golden vectors and a reference."""
+    import json
+    rng = np.random.default_rng(45)
+    small = rng.integers(0, 0x10000, size=(8, 8))
+    big = rng.integers(0, 1 << 32, size=50, dtype=np.int64)
+    check("Hash: schneller Weg = Nachrechnung (Kacheln < 65536)",
+          maplib.map_hash(small) == _fnv1a64_reference(small.ravel()))
+    check("Hash: allgemeiner Weg = Nachrechnung (32 Bit)",
+          maplib.map_hash(big) == _fnv1a64_reference(big.ravel()))
+    check("Hash: leer = FNV-Startwert", maplib.map_hash([]) == f"{1469598103934665603:016x}")
+    folder = maplib.appconfig.op2maplib_dir()
+    vectors = folder / "tests" / "vectors" if folder else None
+    if not vectors or not vectors.is_dir():
+        check("Hash: OML-Goldvektoren vorhanden", False, str(vectors))
+        return
+    m = maplib.module()
+    profile = maplib.profile_()
+    vec = json.loads((vectors / "mapgen_islands.json").read_text(encoding="utf-8"))
+    gen = m.MapGenerator(vec["template"], seed=vec["seed"], **vec["settings"])
+    for f in vec["features"]:
+        gen.add_feature(f["kind"], f["where"], f["to"], f["size"], f["lava"])
+    got = maplib.map_hash(gen.generate(profile).tiles)
+    check("Hash: OML-Goldkarte Inseln", got == vec["fnv1a64"], f"{got} / {vec['fnv1a64']}")
+    if maplib.learned_available():
+        vec = json.loads((vectors / "mapgen_learned.json").read_text(encoding="utf-8"))
+        gen = m.MapGenerator(vec["template"], seed=vec["seed"], **vec["settings"])
+        r = gen.generate_learned(profile, maplib.model_(), vec["quality"])
+        got = maplib.map_hash(np.array(r.tiles, dtype=np.int32).reshape(r.height, r.width))
+        check("Hash: OML-Goldkarte gelernt 64x64", got == vec["fnv1a64"], f"{got} / {vec['fnv1a64']}")
+    t = time.perf_counter()
+    maplib.map_hash(np.zeros((512, 1024), np.int32))
+    dt = time.perf_counter() - t
+    check("Hash: 1024x512 in unter 3 s", dt < 3.0, f"{dt:.2f} s")
+
+
+GROUPS = [check_map_hash, check_templates_sizes, check_learned_sizes, check_learned_sketch_abort,
            check_learned_from_sketch, check_learned_device, check_learned_device_used, check_determinism, check_slider, check_symmetry, check_features,
            check_writes_map, check_clip_rect, check_grounds, check_without_library]
 

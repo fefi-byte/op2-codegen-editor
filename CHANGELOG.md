@@ -8,6 +8,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **New map: map hash and timings** (editor#45): after a learned map is
+  done, the New map panel shows below "Computed on" the hash of the finished
+  map (64-bit FNV-1a over the tiles, 16 hex digits, the same value OML's
+  `bench_learned` and tests print, so CPU/GPU runs, seeds and bug reports can
+  be compared), the time of the sketch (or "sketch reused") and the total
+  time (sketch, painting, applying). The text can be selected; the new button
+  "Copy" puts it (with "Computed on") on the clipboard. `logs/neue_karte.log`
+  gets a line `Hash: ...`.
 - **New map: compute on automatic / CPU / GPU** (editor#41, OML oml#19): the
   learned generator can run its networks on the graphics card (Vulkan), with
   the same map bit for bit as on the CPU. New choice "Compute on" under the

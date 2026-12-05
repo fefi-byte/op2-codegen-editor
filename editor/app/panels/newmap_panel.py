@@ -374,6 +374,21 @@ class NewMapPanel(QWidget):
         self.net_device_used.setWordWrap(True)
         self.net_device_used.setProperty("secondary", "true")
         net.addWidget(self.net_device_used)
+        # Hash der fertigen Karte und Zeiten (editor#45): markierbar, Knopf kopiert.
+        # Map hash and timings: selectable text, the button copies it.
+        info_row = QHBoxLayout()
+        self.net_info = QLabel("")
+        self.net_info.setWordWrap(True)
+        self.net_info.setProperty("secondary", "true")
+        self.net_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.net_info.setToolTip(tr("newmap.info_hint"))
+        info_row.addWidget(self.net_info, 1)
+        self.net_info_copy = QPushButton(tr("newmap.info_kopieren"))
+        self.net_info_copy.setToolTip(tr("newmap.info_kopieren_hint"))
+        self.net_info_copy.setEnabled(False)
+        self.net_info_copy.clicked.connect(self._copy_info)
+        info_row.addWidget(self.net_info_copy)
+        net.addLayout(info_row)
         self.net_box.setVisible(False)
         root.addWidget(self.net_box)
 
@@ -758,8 +773,36 @@ class NewMapPanel(QWidget):
         self.stats.setText(self._summary(gen))
         if worker.device_used:
             self.net_device_used.setText(tr("newmap.rechnen_benutzt", was=worker.device_used))
-        if prot is not None:
-            prot.completion()
+        total = prot.completion() if prot is not None else None
+        self._show_info(worker.map_hash, worker.sketch_seconds, total)
+
+    @staticmethod
+    def _seconds(s: float) -> str:
+        """Sekunden mit zwei Stellen, im Deutschen mit Komma. Seconds, 2 decimals."""
+        from .. import i18n
+        text = f"{s:.2f}"
+        return text.replace(".", ",") if i18n.active() == "de" else text
+
+    def _show_info(self, hash_: str, sketch_s: float | None, total_s: float | None):
+        """Hash und Zeiten unter 'Gerechnet auf' (editor#45). Hash and timings."""
+        parts = []
+        if hash_:
+            parts.append(tr("newmap.info_hash", hash=hash_))
+        if sketch_s is None:
+            parts.append(tr("newmap.info_skizze_weiter"))
+        else:
+            parts.append(tr("newmap.info_skizze", s=self._seconds(sketch_s)))
+        if total_s is not None:
+            parts.append(tr("newmap.info_gesamt", s=self._seconds(total_s)))
+        self.net_info.setText(" · ".join(parts))
+        self.net_info_copy.setEnabled(bool(parts))
+
+    def _copy_info(self):
+        """Hash, Zeiten und Rechenort in die Zwischenablage. Copy to the clipboard."""
+        lines = [t for t in (self.net_device_used.text(), self.net_info.text()) if t]
+        if lines:
+            QApplication.clipboard().setText("\n".join(lines))
+            self._window.statusBar().showMessage(tr("newmap.info_kopiert"), 3000)
 
     def _net_end(self):
         worker, self._worker = self._worker, None
