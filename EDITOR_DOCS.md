@@ -40,7 +40,7 @@ The validation list, the overview and the history are docks that can be shown fr
 
 - **File** — New map · Open / Save / Save as map · Open / Save / Save as project · DLL output location · Quit
 - **Edit** — Undo (Ctrl+Z) · Redo (Ctrl+Y) · Action designer · Edit lava fields · Delete all objects and groups
-- **View** — docks · tile grid · trigger zones · group areas · zoom 1:1 (Ctrl+0) · fit map (Ctrl+F)
+- **View** — docks · tile grid · rulers (tile coordinates) · ruler labels · trigger zones · group areas · zoom 1:1 (Ctrl+0) · fit map (Ctrl+F)
 - **Language** — Automatic (system) · Deutsch · English (applies on next launch)
 - **Mission** — Settings · Players · Victory & Defeat · Tech tree (switches to Tech Tree mode)
 
@@ -66,6 +66,7 @@ The validation list, the overview and the history are docks that can be shown fr
 - **Player colours** — six distinct colours (blue / red / green / yellow / purple / cyan)
 - **Beacons** in orange, walls / tubes in grey
 - Optional 1 px tile grid (View menu)
+- **Rulers** on top (x) and left (y) with the tile coordinates of the visible area, 0-based like the status bar, actions and start locations; the tile under the mouse is marked yellow on both rulers. Toggle via *View → Rulers*, label spacing via *View → Ruler labels* (automatic per zoom or every 4/8/16/32/64/128 tiles; if labels would overlap at a zoom level the spacing doubles). In config.ini: `[ui] show_rulers = true`, `lineal_abstand = auto` (or a tile count). World maps (width ≥ 512) run from 0 to width−1 in the editor, without wrap. The rulers change neither the map image nor the saved map.
 
 ---
 

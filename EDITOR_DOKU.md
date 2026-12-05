@@ -40,7 +40,7 @@ Validierung, Übersicht und Verlauf sind Docks, die das Menü Ansicht einblendet
 
 - **Datei** — Neue Karte · Karte öffnen / speichern / speichern unter · Projekt öffnen / speichern / speichern unter · Ausgabeort der DLL · Beenden
 - **Bearbeiten** — Rückgängig (Strg+Z) · Wiederholen (Strg+Y) · Aktions-Designer · Lavafelder bearbeiten · alle Objekte und Gruppen löschen
-- **Ansicht** — Docks · Kachelgitter · Trigger-Zonen · Gruppen-Bereiche · Zoom 1:1 (Strg+0) · Karte einpassen (Strg+F)
+- **Ansicht** — Docks · Kachelgitter · Lineale (Kachelkoordinaten) · Lineal-Beschriftung · Trigger-Zonen · Gruppen-Bereiche · Zoom 1:1 (Strg+0) · Karte einpassen (Strg+F)
 - **Sprache** — Automatisch (System) · Deutsch · English (greift beim nächsten Start)
 - **Mission** — Einstellungen · Spieler · Sieg & Niederlage · Forschungsbaum (wechselt in den Modus Tech Tree)
 
@@ -66,6 +66,7 @@ Validierung, Übersicht und Verlauf sind Docks, die das Menü Ansicht einblendet
 - **Spielerfarben** — sechs Farben (blau / rot / grün / gelb / lila / cyan)
 - **Beacons** in Orange, **Mauern / Rohre** in Grau
 - Optionales 1-px-Kachelgitter (Ansicht-Menü)
+- **Lineale** oben (x) und links (y) mit den Kachelkoordinaten des sichtbaren Bereichs, 0-basiert wie Statusleiste, Aktionen und Startplätze; die Kachel unter der Maus ist auf beiden Linealen gelb markiert. Ein-/ausblenden über *Ansicht → Lineale*, Beschriftungsabstand über *Ansicht → Lineal-Beschriftung* (Automatisch je Zoom oder alle 4/8/16/32/64/128 Kacheln; liegen die Zahlen bei einem Zoom zu dicht, verdoppelt sich der Abstand). In der config.ini: `[ui] show_rulers = true`, `lineal_abstand = auto` (oder eine Kachelzahl). Weltkarten (Breite ≥ 512) laufen im Editor ohne Umlauf von 0 bis Breite−1. Die Lineale ändern weder Kartenbild noch gespeicherte Karte.
 
 ---
 

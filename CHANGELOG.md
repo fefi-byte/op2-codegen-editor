@@ -8,6 +8,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Map view: tile coordinate rulers** (editor#46): rulers along the top (x)
+  and left (y) edge of the map show the editor tile coordinates of the
+  visible area (0-based, as in the status bar, actions and start locations)
+  and follow zoom and scrolling; the tile under the mouse is marked on both
+  rulers. View menu: "Show rulers" toggles them, "Ruler labels" picks the
+  label spacing (automatic per zoom, or every 4/8/16/32/64/128 tiles; doubled
+  when labels would overlap at the current zoom). Kept in config.ini as
+  `[ui] show_rulers` (default on) and `[ui] lineal_abstand` (default `auto`).
+  The rulers sit in the view's margins, not in the scene: map image and saved
+  map are unchanged.
 - **New map: map hash and timings** (editor#45): after a learned map is
   done, the New map panel shows below "Computed on" the hash of the finished
   map (64-bit FNV-1a over the tiles, 16 hex digits, the same value OML's

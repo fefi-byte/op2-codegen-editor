@@ -516,6 +516,50 @@ def set_show_grid(on: bool) -> None:
     _save(cp)
 
 
+def show_rulers() -> bool:
+    """Ob die Kachelkoordinaten-Lineale an der Karte stehen ([ui] show_rulers).
+
+    Whether the tile coordinate rulers along the map are shown. Default: on.
+    """
+    return _load().getboolean("ui", "show_rulers", fallback=True)
+
+
+def set_show_rulers(on: bool) -> None:
+    """Speichert die Lineal-Sichtbarkeit. / Saves the ruler visibility."""
+    cp = _load()
+    if not cp.has_section("ui"):
+        cp.add_section("ui")
+    cp.set("ui", "show_rulers", "true" if on else "false")
+    _save(cp)
+
+
+def ruler_spacing() -> int:
+    """Beschriftungsabstand der Lineale in Kacheln ([ui] lineal_abstand).
+
+    ``auto`` (Vorgabe) oder 0 = automatisch je Zoom, sonst die Kachelzahl
+    (z. B. 8, 16, 32). Ungueltige Werte gelten als automatisch.
+
+    Label spacing of the rulers in tiles: ``auto`` (default) or 0 = automatic
+    per zoom, otherwise the tile count. Invalid values count as automatic.
+    """
+    val = _load().get("ui", "lineal_abstand", fallback="auto").strip().lower()
+    if val in ("", "auto", "automatisch"):
+        return 0
+    try:
+        return max(0, min(1024, int(val)))
+    except ValueError:
+        return 0
+
+
+def set_ruler_spacing(tiles: int) -> None:
+    """Speichert den Beschriftungsabstand (0 = auto). / Saves the spacing."""
+    cp = _load()
+    if not cp.has_section("ui"):
+        cp.add_section("ui")
+    cp.set("ui", "lineal_abstand", str(int(tiles)) if int(tiles) > 0 else "auto")
+    _save(cp)
+
+
 def net_threads() -> int:
     """Threads des gelernten Kartengenerators ([ui] netz_threads), 0 = automatisch.
 
@@ -601,7 +645,8 @@ def ensure_default_file() -> None:
     cp["paths"] = paths
     cp["build"] = {"platform_toolset": "", "windows_sdk": ""}
     cp["output"] = {"output_dir": "", "dll_name": DEFAULT_DLL_NAME}
-    cp["ui"] = {"language": DEFAULT_LANGUAGE, "show_grid": "false"}
+    cp["ui"] = {"language": DEFAULT_LANGUAGE, "show_grid": "false",
+                "show_rulers": "true", "lineal_abstand": "auto"}
     try:
         _save(cp)
     except OSError:

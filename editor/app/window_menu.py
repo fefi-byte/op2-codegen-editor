@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from .common import *
+from PySide6.QtGui import QActionGroup
 
 
 class _MenuMixin:
@@ -75,6 +76,16 @@ class _MenuMixin:
         self.grid_action.setChecked(grid_on)
         self.grid_action.toggled.connect(self._toggle_grid)
         view_menu.addAction(self.grid_action)
+        # Kachelkoordinaten-Lineale und ihr Beschriftungsabstand (editor#46).
+        # Tile coordinate rulers and their label spacing (editor#46).
+        rulers_on = appconfig.show_rulers()
+        self.view.set_rulers(rulers_on)
+        self.rulers_action = QAction(tr("window.show_rulers"), self)
+        self.rulers_action.setCheckable(True)
+        self.rulers_action.setChecked(rulers_on)
+        self.rulers_action.toggled.connect(self._toggle_rulers)
+        view_menu.addAction(self.rulers_action)
+        self._build_ruler_spacing_menu(view_menu)
         # Overlays: Trigger-Zonen und Gruppen-Bereiche auf der Karte.
         # Overlays: trigger zones and group areas on the map.
         self.trigger_overlay_action = QAction(tr("window.show_trigger_zones"), self)
@@ -201,6 +212,40 @@ class _MenuMixin:
     def _set_language(self, code):
         appconfig.set_language(code)
         QMessageBox.information(self, tr("window.lang_changed_title"), tr("window.lang_changed_text"))
+
+    def _build_ruler_spacing_menu(self, view_menu):
+        """Untermenue Lineal-Beschriftung: automatisch oder alle n Kacheln.
+
+        Submenu ruler labels: automatic or every n tiles."""
+        from .rulers import RULER_SPACINGS
+        current = appconfig.ruler_spacing()
+        self.view.set_ruler_spacing(current)
+        values = sorted(set(RULER_SPACINGS) | {current})
+        menu = view_menu.addMenu(tr("window.ruler_spacing"))
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        self.ruler_spacing_actions = {}
+        for n in values:
+            text = (tr("window.ruler_spacing_auto") if n == 0
+                    else tr("window.ruler_spacing_n", n=n))
+            act = QAction(text, self)
+            act.setCheckable(True)
+            act.setChecked(n == current)
+            act.triggered.connect(lambda _checked=False, v=n: self._set_ruler_spacing(v))
+            group.addAction(act)
+            menu.addAction(act)
+            self.ruler_spacing_actions[n] = act
+        self.ruler_spacing_menu = menu
+
+    def _toggle_rulers(self, on):
+        # Lineale ein-/ausblenden und in config.ini sichern.
+        # Show/hide the rulers and persist the setting in config.ini.
+        self.view.set_rulers(on)
+        appconfig.set_show_rulers(on)
+
+    def _set_ruler_spacing(self, tiles):
+        self.view.set_ruler_spacing(tiles)
+        appconfig.set_ruler_spacing(tiles)
 
     def _toggle_grid(self, on):
         # Gitter ein-/ausblenden und Einstellung in config.ini sichern.

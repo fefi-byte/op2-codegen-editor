@@ -76,6 +76,21 @@ class MapView(QGraphicsView):
         # Kachelgitter standardmaessig aus (via set_grid umschaltbar).
         # Tile grid off by default (toggled via set_grid).
         self.show_grid = False
+        # Kachelkoordinaten-Lineale oben und links (editor#46), in den
+        # Randstreifen der Ansicht, nicht in der Szene.
+        # Tile coordinate rulers on top and left (editor#46), in the view's
+        # margins, not in the scene.
+        from .rulers import MapRuler, RulerCorner
+        self.hover_tile = None          # Kachel unter dem Zeiger / tile under the pointer
+        self.ruler_spacing = 0          # 0 = automatisch je Zoom / automatic per zoom
+        self.show_rulers = False
+        self.ruler_top = MapRuler(self, horizontal=True)
+        self.ruler_left = MapRuler(self, horizontal=False)
+        self.ruler_corner = RulerCorner(self)
+        for w in (self.ruler_top, self.ruler_left, self.ruler_corner):
+            w.hide()
+        self.horizontalScrollBar().valueChanged.connect(self._rulers_update)
+        self.verticalScrollBar().valueChanged.connect(self._rulers_update)
 
     def set_grid(self, on):
         """
@@ -86,6 +101,55 @@ class MapView(QGraphicsView):
         self.show_grid = bool(on)
         self.viewport().update()
 
+    def set_rulers(self, on):
+        """
+        Blendet die Kachelkoordinaten-Lineale ein/aus. Die Ansicht bekommt
+        dafuer Raender oben und links; die Karte selbst bleibt unberuehrt.
+
+        Shows/hides the tile coordinate rulers. The view gets margins on top
+        and left for them; the map itself is untouched.
+        """
+        self.show_rulers = bool(on)
+        if self.show_rulers:
+            self.setViewportMargins(self.ruler_left.thickness(), self.ruler_top.thickness(), 0, 0)
+        else:
+            self.setViewportMargins(0, 0, 0, 0)
+        for w in (self.ruler_top, self.ruler_left, self.ruler_corner):
+            w.setVisible(self.show_rulers)
+        self._place_rulers()
+        self.corners_place()
+
+    def set_ruler_spacing(self, tiles):
+        """Beschriftungsabstand in Kacheln, 0 = automatisch je Zoom.
+
+        Label spacing in tiles, 0 = automatic per zoom."""
+        self.ruler_spacing = max(0, int(tiles))
+        self._rulers_update()
+
+    def _place_rulers(self):
+        if not self.show_rulers:
+            return
+        vp = self.viewport().geometry()
+        th, tw = self.ruler_top.thickness(), self.ruler_left.thickness()
+        self.ruler_top.setGeometry(vp.left(), vp.top() - th, vp.width(), th)
+        self.ruler_left.setGeometry(vp.left() - tw, vp.top(), tw, vp.height())
+        self.ruler_corner.setGeometry(vp.left() - tw, vp.top() - th, tw, th)
+        self._rulers_update()
+
+    def _rulers_update(self, *_args):
+        if self.show_rulers:
+            self.ruler_top.update()
+            self.ruler_left.update()
+
+    def _set_hover(self, tile):
+        if tile != self.hover_tile:
+            self.hover_tile = tile
+            self._rulers_update()
+
+    def leaveEvent(self, event):
+        self._set_hover(None)
+        super().leaveEvent(event)
+
     def drawForeground(self, painter, rect):
         """
         Zeichnet bei aktivem Gitter Linien im SCENE_TILE-Raster ueber die
@@ -95,6 +159,10 @@ class MapView(QGraphicsView):
         map (only across the map area, within the current view).
         """
         super().drawForeground(painter, rect)
+        # Jede Neuzeichnung (Zoom, Scrollen, neue Transformation) zieht die
+        # Lineale mit. Every repaint (zoom, scroll, new transform) also
+        # refreshes the rulers.
+        self._rulers_update()
         if not self.show_grid:
             return
         # Herausgezoomt liegen die Linien nur wenige Bildschirmpixel
@@ -134,6 +202,7 @@ class MapView(QGraphicsView):
 
     def _emit_zoom(self):
         self.viewport().update()
+        self._rulers_update()
         self.zoomChanged.emit(self.scale_factor())
 
     def _tile(self, pos):
@@ -176,6 +245,7 @@ class MapView(QGraphicsView):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._place_rulers()
         self.corners_place()
 
     def zoom_fit(self):
@@ -250,6 +320,7 @@ class MapView(QGraphicsView):
         self.mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
+        self._set_hover(self._tile(event.position()))
         if self._panning and self._pan_start is not None:
             d = event.position() - self._pan_start
             self._pan_start = event.position()

@@ -1986,6 +1986,180 @@ def check_map_menu(win, app) -> None:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def check_rulers(win, app) -> None:
+    """Kachelkoordinaten-Lineale oben/links (editor#46): sichtbar, folgen
+    Zoom/Scrollen, Abstand einstellbar, Mausmarke, ein-/ausblendbar, ohne
+    Einfluss auf Karte und Szene.
+
+    Tile coordinate rulers (editor#46): visible, follow zoom/scroll,
+    configurable spacing, mouse marker, toggleable, no effect on the map."""
+    import appconfig
+    from PySide6.QtCore import QEvent, QPoint, QPointF
+    from PySide6.QtGui import QMouseEvent
+    from app.common import SCENE_TILE
+    from app.rulers import label_step, minor_step
+
+    view = win.view
+    top, left = view.ruler_top, view.ruler_left
+    # Reine Rechenregeln. Pure rules.
+    check("Lineal: auto 1:1 -> kleiner Abstand", label_step(32, 40) == 2, str(label_step(32, 40)))
+    check("Lineal: auto herausgezoomt -> grosser Abstand", label_step(2, 40) == 32,
+          str(label_step(2, 40)))
+    check("Lineal: Wunsch 16 bleibt 16, wenn Platz", label_step(32, 40, 16) == 16)
+    check("Lineal: Wunsch 8 wird bei Enge verdoppelt", label_step(1, 40, 8) == 64,
+          str(label_step(1, 40, 8)))
+    check("Lineal: kleine Striche teilen den Abstand", minor_step(16, 32) == 1
+          and minor_step(16, 2) == 4 and minor_step(32, 0.5) == 16,
+          f"{minor_step(16, 32)} {minor_step(16, 2)} {minor_step(32, 0.5)}")
+
+    if not view.show_rulers:
+        win.rulers_action.setChecked(True)
+        pump(app)
+    check("Lineale standardmaessig an (Menue Ansicht)", win.rulers_action.isChecked()
+          and view.show_rulers and top.isVisible() and left.isVisible())
+    vp = view.viewport().geometry()
+    check("Lineale sitzen am Rand der Kartenflaeche",
+          top.geometry().bottom() + 1 == vp.top() and top.width() == vp.width()
+          and left.geometry().right() + 1 == vp.left() and left.height() == vp.height(),
+          f"vp={vp} top={top.geometry()} left={left.geometry()}")
+
+    scene_rect = view.sceneRect()
+    # 1:1, Mitte auf Kachel (64, 64).
+    view.set_ruler_spacing(0)
+    view.zoom_default()
+    view.centerOn(64 * SCENE_TILE + 16, 64 * SCENE_TILE + 16)
+    pump(app)
+    top.grab(); left.grab()
+    lo, hi = top.visible_tiles()
+    check("Lineal oben: sichtbarer Bereich enthaelt Kachel 64", lo <= 64 <= hi, f"{lo:.1f}..{hi:.1f}")
+    labels = top.last_labels
+    check("Lineal oben: Beschriftungen im sichtbaren Bereich",
+          bool(labels) and all(lo - top.last_step <= t <= hi + 1 for t in labels), str(labels[:6]))
+    check("Lineal 1:1 automatisch: dichter Abstand", top.last_step <= 4, str(top.last_step))
+    ok_pos = True
+    for t in labels[:5]:
+        want = view.mapFromScene(QPointF(t * SCENE_TILE, 0)).x()
+        if abs(top._to_px(t) - want) > 1.0:
+            ok_pos = False
+    check("Lineal oben: Strich liegt auf der Kachelkante der Karte", ok_pos)
+    lo_y, hi_y = left.visible_tiles()
+    check("Lineal links: sichtbarer Bereich enthaelt Kachel 64", lo_y <= 64 <= hi_y,
+          f"{lo_y:.1f}..{hi_y:.1f}")
+    # Scrollen zieht mit. Scrolling follows.
+    before = list(top.last_labels)
+    view.horizontalScrollBar().setValue(view.horizontalScrollBar().value() + 20 * SCENE_TILE)
+    pump(app)
+    top.grab()
+    check("Lineal folgt dem Scrollen", top.last_labels and top.last_labels != before
+          and top.last_labels[0] >= before[0] + 16, f"{before[:3]} -> {top.last_labels[:3]}")
+    # Herausgezoomt: groesserer Abstand, keine Ueberlappung.
+    view.zoom_fit()
+    pump(app)
+    top.grab(); left.grab()
+    fm = top.fontMetrics()
+    width_txt = fm.horizontalAdvance(str(max(top.last_labels or [0])))
+    check("Lineal herausgezoomt: groesserer Abstand", top.last_step >= 8, str(top.last_step))
+    check("Lineal herausgezoomt: Zahlen ueberlappen nicht",
+          top.last_step * view.tile_screen_px() >= width_txt, f"{top.last_step}x{view.tile_screen_px():.2f}px")
+    n_tiles = int(round(scene_rect.width() / SCENE_TILE))
+    check("Lineal: Kacheln 0-basiert, letzte < Breite",
+          top.last_labels and top.last_labels[0] == 0 and max(top.last_labels) < n_tiles,
+          f"{top.last_labels[:3]}..{top.last_labels[-1:]} Breite {n_tiles}")
+
+    # Abstand per Menue: alle 16 Kacheln.
+    act = win.ruler_spacing_actions.get(16)
+    check("Menue Lineal-Beschriftung hat 'Alle 16 Kacheln'", act is not None
+          and "16" in act.text(), act.text() if act else "")
+    act.trigger()
+    view.zoom_default()
+    view.centerOn(64 * SCENE_TILE, 64 * SCENE_TILE)
+    pump(app)
+    top.grab(); left.grab()
+    check("Lineal 16: Abstand 16 bei 1:1", top.last_step == 16 and left.last_step == 16,
+          f"{top.last_step}/{left.last_step}")
+    check("Lineal 16: nur Vielfache von 16", top.last_labels
+          and all(t % 16 == 0 for t in top.last_labels + left.last_labels), str(top.last_labels))
+    check("Lineal 16: in config.ini gesichert", appconfig.ruler_spacing() == 16)
+    win.ruler_spacing_actions[0].trigger()
+    pump(app)
+    check("Lineal automatisch: in config.ini 'auto'", appconfig.ruler_spacing() == 0
+          and view.ruler_spacing == 0)
+
+    # Mausmarke. Mouse marker.
+    pos = view.mapFromScene(QPointF(70 * SCENE_TILE + 5, 61 * SCENE_TILE + 5))
+    ev = QMouseEvent(QEvent.MouseMove, QPointF(pos), QPointF(view.viewport().mapToGlobal(pos)),
+                     Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+    view.mouseMoveEvent(ev)
+    pump(app)
+    check("Mausmarke: Kachel unter dem Zeiger", view.hover_tile == (70, 61), str(view.hover_tile))
+    check("Mausmarke = Statusleiste", "70, 61" in win.coord_label.text(), win.coord_label.text())
+    img = top.grab().toImage()
+    x_mid = int((top._to_px(70) + top._to_px(71)) / 2)
+    c = img.pixelColor(int(x_mid * img.devicePixelRatio()), 2)
+    check("Mausmarke im Lineal oben gezeichnet (gelblich)", c.red() > 150 and c.blue() < 120,
+          c.name())
+    img_l = left.grab().toImage()
+    y_mid = int((left._to_px(61) + left._to_px(62)) / 2)
+    c = img_l.pixelColor(2, int(y_mid * img_l.devicePixelRatio()))
+    check("Mausmarke im Lineal links gezeichnet (gelblich)", c.red() > 150 and c.blue() < 120,
+          c.name())
+    view.leaveEvent(QEvent(QEvent.Leave))
+    check("Mausmarke weg beim Verlassen", view.hover_tile is None)
+
+    # Aus- und wieder einblenden; die Szene zaehlt erst hier (die Mausbewegung
+    # oben darf Vorschau-Elemente des Platzierens erzeugen).
+    # Toggle off and on; count scene items only now (the mouse move above may
+    # create placement preview items).
+    items = len(win.scene.items())
+    win.rulers_action.setChecked(False)
+    pump(app)
+    check("Lineale aus: unsichtbar, kein Rand",
+          not top.isVisible() and not left.isVisible()
+          and view.viewport().geometry().top() == vp.top() - top.thickness(),
+          str(view.viewport().geometry()))
+    check("Lineale aus: in config.ini gesichert", appconfig.show_rulers() is False)
+    win.rulers_action.setChecked(True)
+    pump(app)
+    check("Lineale wieder an", top.isVisible() and appconfig.show_rulers() is True)
+    check("Lineale aendern die Szene nicht", view.sceneRect() == scene_rect
+          and len(win.scene.items()) == items, f"{len(win.scene.items())} vs {items}")
+    view.zoom_default()
+    pump(app)
+
+
+def check_world_map_rulers(win, app) -> None:
+    """Weltkarte (Breite >= 512) im Lineal: x bis Breite-1, y bis Hoehe-1,
+    0-basiert, kein Umlauf in der Editor-Ansicht (Szene ohne Naht).
+    World map (width >= 512) rulers: 0-based up to width-1, no wrap."""
+    from app.common import SCENE_TILE
+    view = win.view
+    top, left = view.ruler_top, view.ruler_left
+    if view.sceneRect().width() / SCENE_TILE < 512:
+        check("Weltkarten-Lineal: Weltkarte geladen", False, str(view.sceneRect()))
+        return
+    w = int(round(view.sceneRect().width() / SCENE_TILE))
+    h = int(round(view.sceneRect().height() / SCENE_TILE))
+    view.zoom_fit()
+    pump(app)
+    top.grab(); left.grab()
+    fm = top.fontMetrics()
+    check("Weltkarten-Lineal: Zahlen ueberlappen nicht",
+          top.last_step * view.tile_screen_px() >= fm.horizontalAdvance(str(w - 1)),
+          f"Abstand {top.last_step}")
+    check("Weltkarten-Lineal: x 0 .. < Breite", top.last_labels[0] == 0
+          and max(top.last_labels) < w and max(top.last_labels) >= w - 2 * top.last_step,
+          f"{top.last_labels[-2:]} Breite {w}")
+    check("Weltkarten-Lineal: y 0 .. < Hoehe", left.last_labels[0] == 0
+          and max(left.last_labels) < h, f"{left.last_labels[-2:]} Hoehe {h}")
+    view.zoom_default()
+    view.centerOn((w - 3) * SCENE_TILE, 10 * SCENE_TILE)
+    pump(app)
+    top.grab()
+    check("Weltkarten-Lineal: rechter Rand zeigt hohe x-Werte ohne Umlauf",
+          top.last_labels and max(top.last_labels) <= w - 1 and min(top.last_labels) > w // 2,
+          str(top.last_labels[-3:]))
+
+
 def check_world_map_clip(win, app) -> None:
     """Weltkarte (512 breit) mit dem Clip-Rechteck einer normalen Karte laden:
     der Editor repariert es, meldet es und schreibt die Karte beim Speichern
@@ -2010,6 +2184,7 @@ def check_world_map_clip(win, app) -> None:
         win._map_search_folder = folder
         win.load_map("weltkarte_alt.map")
         pump(app, 30)
+        check_world_map_rulers(win, app)
         check("Weltkarte: Clip-Rechteck beim Laden repariert",
               win.map.clip_rect == (-1, 0, 0x7FFFFFFF, 254), str(win.map.clip_rect))
         check("Weltkarte: als bearbeitet markiert", win.map_edited)
@@ -2137,6 +2312,7 @@ def run_checks(win, app) -> None:
     check_catalog_search(win, app)
     obj = place_one_object(win, app)
     check_zoom_thresholds(win, app, obj)
+    check_rulers(win, app)
     check_vehicle_direction(win, app)
     check_placement_hover_trail(win, app)
     check_placement_persistence(win, app)
