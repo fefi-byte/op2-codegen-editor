@@ -1666,6 +1666,37 @@ def check_coarse_map(win, app) -> None:
     check("Rechnen auf: CPU und GPU gleiche Karte",
           maps_device[1] is not None and maps_device[2] is not None
           and np.array_equal(maps_device[1], maps_device[2]))
+    # 2e) Skizze auf der GPU, dann Malen aus ihr mit CPU im selben Prozess
+    # (editor#44, OML oml#22): Anzeige und Zeitprotokoll aus den tatsaechlichen
+    # Netzlaeufen -> CPU, 0 GPU-Laeufe, gleiche Karte.
+    # Sketch on the GPU, then painting from it on the CPU: shows CPU, no GPU runs.
+    gpu = bool(maplib.gpu_name())
+    panel.net_device.setCurrentIndex(panel.net_device.findData(2))
+    panel._sketch = None
+    panel._net_start("schnell")
+    wait_(lambda: panel._worker is None)
+    gpu_sketch = panel._sketch[1] if panel._sketch else None
+    shown = panel.net_device_used.text()
+    check("Skizze GPU: Netzlaeufe der Skizze auf der GPU, wenn eine da ist",
+          gpu_sketch is not None and gpu_sketch.net_runs is not None
+          and (gpu_sketch.net_runs[0] > 0) == gpu, repr(gpu_sketch and gpu_sketch.net_runs))
+    check("Skizze GPU: Anzeige", ("GPU " in shown) if gpu else ("CPU (" in shown), repr(shown))
+    panel.net_device.setCurrentIndex(panel.net_device.findData(1))
+    panel._net_start("schnell")
+    check("Skizze GPU, Malen CPU: Skizze weiterverwendet",
+          panel._worker is not None and panel._worker.sketch_ is gpu_sketch)
+    worker = panel._worker
+    wait_(lambda: panel._worker is None)
+    shown = panel.net_device_used.text()
+    runs = None if panel._result is None else panel._result.net_runs
+    check("Skizze GPU, Malen CPU: Anzeige CPU", "CPU" in shown and "GPU" not in shown, repr(shown))
+    check("Skizze GPU, Malen CPU: 0 GPU-Laeufe", runs is not None and runs[0] == 0 and runs[1] > 0,
+          repr(runs))
+    notes = "\n".join(worker.log.notes) if worker.log is not None else ""
+    check("Skizze GPU, Malen CPU: Zeitprotokoll", "Gerechnet auf: CPU" in notes
+          and "Netzlaeufe Malen: GPU 0," in notes, repr(notes[-300:]))
+    check("Skizze GPU, Malen CPU: gleiche Karte",
+          panel._result is not None and np.array_equal(panel._result.tiles, maps_device[1]))
     panel.net_device.setCurrentIndex(panel.net_device.findData(old_device))
 
     # 3) Andere Groesse, dann Abbruch: Szene wieder auf Kartengroesse.

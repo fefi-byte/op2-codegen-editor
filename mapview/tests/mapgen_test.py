@@ -155,6 +155,50 @@ def check_learned_device():
           (used.startswith("GPU ") and len(used) > 4) or used.startswith("CPU ("), used)
 
 
+def check_learned_device_used():
+    """'Gerechnet auf' aus den tatsaechlichen Netzlaeufen (editor#44, OML oml#22):
+    Skizze auf der GPU, dann Malen aus ihr mit CPU im selben Prozess -> CPU,
+    0 GPU-Laeufe, gleiche Karte. Die Einstellung gilt je Aufruf.
+    'Computed on' from the actual network runs: sketch on the GPU, painting on
+    the CPU -> CPU, no GPU runs, same map."""
+    if not maplib.learned_available():
+        return
+    p = _par("netz", width=64, height=64, seed=12)
+    sk = maplib.sketch_(p, 2, device=2)
+    if sk.net_runs is None:
+        check("Bibliothek meldet Netzlaeufe (OML 6e68cf5)", False, "fehlt")
+        return
+    gpu = bool(maplib.gpu_name())
+    check("Netzlaeufe Skizze: GPU, wenn eine da ist, sonst CPU",
+          (sk.net_runs[0] > 0) == gpu and sum(sk.net_runs) > 0, f"{sk.net_runs} gpu={gpu}")
+    on_gpu = maplib.generate_map_learned(p, "schnell", 2, sketch_=sk, device=2)
+    on_cpu = maplib.generate_map_learned(p, "schnell", 2, sketch_=sk, device=1)
+    direct = maplib.generate_map_learned(p, "schnell", 2, device=1)
+    check("Skizze GPU, Malen CPU: 0 GPU-Laeufe",
+          on_cpu.net_runs is not None and on_cpu.net_runs[0] == 0 and on_cpu.net_runs[1] > 0,
+          str(on_cpu.net_runs))
+    check("Skizze GPU, Malen GPU: GPU-Laeufe, wenn eine da ist",
+          on_gpu.net_runs is not None and (on_gpu.net_runs[0] > 0) == gpu, str(on_gpu.net_runs))
+    shown = maplib.device_used(1, "schnell", on_cpu.net_runs)
+    check("Skizze GPU, Malen CPU: Anzeige CPU", shown == "CPU", shown)
+    check("Skizze GPU, Malen CPU/GPU: gleiche Karte (Hash)",
+          np.array_equal(on_cpu.tiles, on_gpu.tiles) and np.array_equal(on_cpu.tiles, direct.tiles),
+          hashlib.md5(on_cpu.tiles.astype(np.int32).tobytes()).hexdigest())
+    # Anzeige aus den Laeufen, nicht aus der Einstellung.
+    # Shown from the runs, not the setting.
+    check("Anzeige: Einstellung GPU, nur CPU-Laeufe -> CPU mit Grund",
+          maplib.device_used(2, "schnell", (0, 5)).startswith("CPU"))
+    if gpu:
+        check("Anzeige: Einstellung CPU, nur GPU-Laeufe -> GPU",
+              maplib.device_used(1, "schnell", (5, 0)).startswith("GPU "))
+        mixed = maplib.device_used(0, "schnell", (3, 4))
+        check("Anzeige: gemischt mit Zahl der Netzlaeufe",
+              mixed.startswith("GPU ") and "(3 Netzlaeufe)" in mixed
+              and "CPU (4 Netzlaeufe)" in mixed, mixed)
+    check("Netzlaeufe zusammenzaehlen", maplib.add_runs((1, 2), None, (3, 4)) == (4, 6)
+          and maplib.add_runs(None, None) is None)
+
+
 def check_learned_from_sketch():
     """Karte aus der aufgehobenen Skizze (editor#25) = Karte direkt, bitgleich,
     fuer beide Stufen; auch nach einem Abbruch beim Malen und fuer eine Skizze
@@ -380,7 +424,7 @@ def check_without_library():
 
 
 GROUPS = [check_templates_sizes, check_learned_sizes, check_learned_sketch_abort,
-           check_learned_from_sketch, check_learned_device, check_determinism, check_slider, check_symmetry, check_features,
+           check_learned_from_sketch, check_learned_device, check_learned_device_used, check_determinism, check_slider, check_symmetry, check_features,
            check_writes_map, check_clip_rect, check_grounds, check_without_library]
 
 

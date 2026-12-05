@@ -25,6 +25,15 @@ and the project follows [Semantic Versioning](https://semver.org/).
   Without a usable GPU everything runs on the CPU as before.
 
 ### Fixed
+- **New map: "Computed on" shows what really ran** (editor#44, OML oml#22):
+  the panel line and `logs/neue_karte.log` now come from the network runs the
+  library reports for the sketch and the painting (`om_mapgen_device_used`),
+  not from the "Compute on" setting: GPU name, CPU (with the reason), or both
+  with the number of network runs when mixed; the log also notes the runs of
+  sketch and painting. Before, "Compute on: CPU" could paint from a kept
+  sketch on the GPU while the panel said CPU; the library now takes the
+  device per call, also when painting from a sketch. OP2MappingLib (fork,
+  branch lokal) moves to 6e68cf5.
 - **New map: cliffs no longer end in a straight cut** (editor#39, OML oml#18):
   maps from "New map" (learned generator) had cliff walls that stopped
   abruptly along a tile edge, cliff pieces set off against each other and

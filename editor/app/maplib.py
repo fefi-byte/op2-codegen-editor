@@ -269,7 +269,20 @@ def _result(r, params):
         feature_spots=[(_FEATURE_NAME.get(k, str(k)), x, y, s) for k, x, y, s in r.features],
         river_share=st["rivers"],
         zones=zones,
+        net_runs=net_runs(r),
     )
+
+
+def net_runs(r) -> tuple[int, int] | None:
+    """Netzlaeufe eines Aufrufs des gelernten Generators: (auf der GPU, auf der CPU)
+    aus dem Ergebnis der Bibliothek (om_mapgen_device_used, OML 6e68cf5), oder
+    None bei aelteren Bibliotheken. Zaehlt nur diesen Aufruf (beim Malen aus der
+    Skizze also nur das Malen).
+    Network runs of one learned-generator call (on the GPU, on the CPU), or
+    None with older libraries."""
+    if r is None or not hasattr(r, "gpu_runs") or not hasattr(r, "cpu_runs"):
+        return None
+    return int(r.gpu_runs), int(r.cpu_runs)
 
 
 # ---------------------------------------------------------------------------
@@ -336,10 +349,13 @@ class Sketch:
     kept sketch the map is painted from (None with older libraries), `stufe` the
     quality it was drawn for."""
     def __init__(self, wall: np.ndarray, ground: np.ndarray, learned=None,
-                 level_: str = "schnell"):
+                 level_: str = "schnell", net_runs: tuple[int, int] | None = None):
         self.wall, self.ground = wall, ground
         self.learned = learned
         self.level_ = level_
+        # Wo die Netze der Skizze liefen: (GPU, CPU) oder None (alte Bibliothek).
+        # Where the sketch's networks ran: (GPU, CPU) or None (old library).
+        self.net_runs = net_runs
 
 
 def _learned_call(call, threads: int, progress_, abort, log=None):
@@ -418,7 +434,8 @@ def sketch_(params, threads: int = 0, abort=None, log=None,
         r = _learned(params, module().LearnedQuality.SKETCH, threads, None, abort, log, device)
         form = (r.sketch_height, r.sketch_width)
         return Sketch(np.array(r.sketch_walls, np.uint8).reshape(form),
-                      np.array(r.sketch_grounds, np.uint8).reshape(form))
+                      np.array(r.sketch_grounds, np.uint8).reshape(form),
+                      net_runs=net_runs(r))
     m = _model_check()
     ks = _learned_call(
         lambda t, report: _settings(params, learned=True, device=device).sketch_learned(
@@ -429,7 +446,7 @@ def sketch_(params, threads: int = 0, abort=None, log=None,
     good = ks.quality == module().LearnedQuality.SKETCH_GOOD
     return Sketch(np.array(r.sketch_walls, np.uint8).reshape(form),
                   np.array(r.sketch_grounds, np.uint8).reshape(form),
-                  ks, "gut" if good else "schnell")
+                  ks, "gut" if good else "schnell", net_runs(r))
 
 
 def generate_map_learned(params, level_: str = "schnell", threads: int = 0,
@@ -508,23 +525,61 @@ def gpu_name() -> str:
 DEVICE_NAMES = {0: "automatisch", 1: "CPU", 2: "GPU"}
 
 
-def device_used(device: int, level_: str = "schnell") -> str:
-    """Womit der gelernte Generator gerechnet hat (nach der Rechnung aufrufen):
-    "GPU <Name>" oder "CPU" mit Grund. Fuer Panel und Zeitprotokoll.
+def add_runs(*runs) -> tuple[int, int] | None:
+    """Netzlaeufe mehrerer Aufrufe zusammenzaehlen (None = unbekannt, wird
+    uebergangen; alle unbekannt -> None). Sums (GPU, CPU) run counts."""
+    known = [r for r in runs if r is not None]
+    if not known:
+        return None
+    return sum(r[0] for r in known), sum(r[1] for r in known)
 
-    What the learned generator computed on (call after the computation)."""
+
+def _cpu_reason(device: int, level_: str) -> str:
+    """Warum auf der CPU gerechnet wurde (fuer die Anzeige). Why the CPU ran."""
     if int(device) == 1:
         return "CPU"
     if level_ == "gut":
         # Der GPU-Teil rechnet nur die int8-Netze (schnell, Skizze).
         # The GPU path only runs the int8 networks (fast, sketch).
         return "CPU (Stufe gut rechnet nur auf der CPU)"
-    name = gpu_name()
-    if name:
-        return f"GPU {name}"
     if not _lib_has_gpu_path():
         return "CPU (Bibliothek ohne GPU-Teil)"
     return "CPU (keine nutzbare GPU)"
+
+
+def device_used(device: int, level_: str = "schnell",
+                runs: tuple[int, int] | None = None) -> str:
+    """Womit der gelernte Generator gerechnet hat (nach der Rechnung aufrufen):
+    "GPU <Name>", "CPU" mit Grund, oder bei gemischt beides mit der Zahl der
+    Netzlaeufe. Fuer Panel und Zeitprotokoll.
+
+    `runs`: tatsaechliche Netzlaeufe (GPU, CPU) aus `net_runs` (Skizze und Malen
+    zusammen, siehe `add_runs`), editor#44. Nur ohne sie (alte Bibliothek, kein
+    Netzlauf) wird aus der Einstellung `device` geschlossen.
+
+    What the learned generator computed on, from the actual network runs
+    (GPU, CPU) when known, else guessed from the setting `device`."""
+    if runs is not None and (runs[0] > 0 or runs[1] > 0):
+        gpu_runs, cpu_runs = int(runs[0]), int(runs[1])
+        if gpu_runs == 0:
+            return _cpu_reason(device, level_)
+        gpu = f"GPU {gpu_name()}".strip()
+        if cpu_runs == 0:
+            return gpu
+        return f"{gpu} ({gpu_runs} Netzlaeufe) und CPU ({cpu_runs} Netzlaeufe)"
+    if int(device) == 1 or level_ == "gut":
+        return _cpu_reason(device, level_)
+    name = gpu_name()
+    if name:
+        return f"GPU {name}"
+    return _cpu_reason(device, level_)
+
+
+def runs_text(runs: tuple[int, int] | None) -> str:
+    """Netzlaeufe fuer das Zeitprotokoll. Network runs for the timing log."""
+    if runs is None:
+        return "unbekannt (Bibliothek ohne om_mapgen_device_used)"
+    return f"GPU {runs[0]}, CPU {runs[1]}"
 
 
 _COLORS = np.array([(118, 110, 92), (74, 80, 84), (196, 110, 20), (96, 104, 74),

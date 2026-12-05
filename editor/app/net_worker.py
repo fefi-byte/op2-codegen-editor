@@ -30,8 +30,8 @@ class NetWorker(QThread):
         self.level_ = level_
         self.sketch_ = sketch_
         self.threads = threads
-        # Rechnen auf: 0 automatisch, 1 CPU, 2 GPU (editor#41); `benutzt` danach
-        # "GPU <Name>" oder "CPU ..." fuer die Anzeige im Panel.
+        # Rechnen auf: 0 automatisch, 1 CPU, 2 GPU (editor#41); `device_used` danach
+        # "GPU <Name>" oder "CPU ..." aus den tatsaechlichen Netzlaeufen (editor#44).
         # Where to compute; `device_used` tells afterwards what was used.
         self.device = device
         self.device_used = ""
@@ -52,9 +52,16 @@ class NetWorker(QThread):
             prot.note(f"Bibliothek {maplib.library_info()}")
             prot.note(f"Rechnen auf: {maplib.DEVICE_NAMES.get(self.device, self.device)}")
             sk = self.sketch_
+            # Netzlaeufe der Skizze zaehlen nur, wenn sie in diesem Lauf gerechnet
+            # wurde; eine weiterverwendete lief in einem frueheren Lauf (dort
+            # gemeldet), gemalt wird jetzt mit der Einstellung von jetzt.
+            # The sketch's runs count only when it was drawn in this run.
+            sketch_runs = None
             if sk is None or sk.level_ != self.level_:
                 with prot.step("Skizze (Vorschau)"):
                     sk = maplib.sketch_(p, self.threads, halt, prot, self.level_, self.device)
+                sketch_runs = sk.net_runs
+                prot.note(f"Netzlaeufe Skizze: {maplib.runs_text(sketch_runs)}")
             else:
                 prot.note("Skizze weiterverwendet")
             self.sketch_done.emit(sk)
@@ -64,9 +71,13 @@ class NetWorker(QThread):
                 gen = maplib.generate_map_learned(
                     p, self.level_, self.threads,
                     lambda a: self.progress_.emit(int(100 * a)), halt, prot, sk, self.device)
-            # Erst nach der Rechnung: ein Selbsttest-Fehler schaltet die GPU dabei ab.
-            # Only afterwards: a failed self test switches the GPU off during the run.
-            self.device_used = maplib.device_used(self.device, self.level_)
+            # Aus den tatsaechlichen Netzlaeufen von Skizze und Malen (editor#44,
+            # OML oml#22), nicht aus der Einstellung: kein GPU-Teil, Selbsttest
+            # fehlgeschlagen, OM_MAPGEN_GPU. Erst nach der Rechnung abfragen.
+            # From the actual network runs of sketch and painting, not the setting.
+            prot.note(f"Netzlaeufe Malen: {maplib.runs_text(gen.net_runs)}")
+            runs = maplib.add_runs(sketch_runs, gen.net_runs)
+            self.device_used = maplib.device_used(self.device, self.level_, runs)
             prot.note(f"Gerechnet auf: {self.device_used}")
             self.ok.emit(gen)
         except maplib.Canceled:

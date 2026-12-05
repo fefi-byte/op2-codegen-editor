@@ -253,6 +253,10 @@ class GeneratedMap:
     # Bericht ueber Berge und Zonen (Statistik der Bibliothek), leer ohne Berge.
     # Report on mountains and zones, empty without mountains.
     zones: dict = field(default_factory=dict)
+    # Gelernter Generator: Netzlaeufe dieses Aufrufs (GPU, CPU), None = unbekannt
+    # (andere Generatoren, alte Bibliothek). editor#44.
+    # Learned generator: network runs of this call (GPU, CPU), None = unknown.
+    net_runs: tuple | None = None
 
 
 # ---------------------------------------------------------------------------
