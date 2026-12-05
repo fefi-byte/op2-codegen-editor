@@ -102,6 +102,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
   as the mission's own map (the original stays untouched).
 
 ### Changed
+- **New map: fewer short, broken north cliffs** (editor#49, OML oml#23):
+  OP2MappingLib (fork, branch lokal) moves to 842908e. The learned
+  generator's sketch no longer leaves level north edges as short thin cliff
+  pieces with small gaps (part 1), and a new last painting step
+  (bridgeNorthGaps) bridges remaining gaps of 1-3 tiles in thin north cliffs
+  on the tiles (part 2). In the OML measurement (template settings, fast,
+  1024x512 seeds 1-8) gaps went from 1029 to 484 and short north pieces from
+  6858 to 5621; the step costs about 1.5 s of about 95 s at 1024x512. Maps of
+  quality fast and the sketch change for the same seed; quality good is
+  unchanged. CPU and GPU still give the same map bit for bit.
 - **New map: the GPU computes faster** (editor#43, OML oml#19):
   OP2MappingLib (fork, branch lokal) moves to 1a919c7. On the GPU the many
   small windows of the steps patch, close gaps and mend now run in batches,
