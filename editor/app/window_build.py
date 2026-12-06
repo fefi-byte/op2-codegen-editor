@@ -215,6 +215,7 @@ class _BuildMixin:
                     o.map_id, x=o.tile_x, y=o.tile_y,
                     ore_type=o.params.get("ore_type", -1),
                     yield_bars=o.params.get("yield_bars", -1),
+                    yield_by_difficulty=bool(o.params.get("yield_by_difficulty", False)),
                 ))
             elif o.kind == "wall":
                 walls.append(WallTubeSpec(o.map_id, x=o.tile_x, y=o.tile_y))

@@ -627,6 +627,43 @@ def set_newmap_open_groups(keys) -> None:
     _save(cp)
 
 
+# Ressourcen der neuen Karte (editor#51): Vorgaben je Art. Haeufigkeit = Fundorte
+# je 128x128 Kacheln, Dichte und Reichhaltigkeit in Prozent.
+# Resources of a new map: count per 128x128 tiles, density and richness in %.
+RESOURCE_DEFAULTS = {
+    "an": 1,                    # beim Erzeugen setzen / place on generate
+    "erz_anzahl": 7, "selten_anzahl": 3, "schlote_anzahl": 2, "fumarolen_anzahl": 2,
+    "erz_dichte": 30, "schlote_dichte": 20, "fumarolen_dichte": 20,
+    "erz_reich": 50,
+    "nach_schwierigkeit": 0,    # leicht reich / schwer karg (zur Laufzeit)
+    "fair": 1,                  # fair je Startplatz
+}
+
+
+def resource_settings() -> dict:
+    """Ressourcen-Einstellungen aus [ressourcen] (fehlende Werte: Vorgaben).
+    Resource settings from [ressourcen]; missing values use the defaults."""
+    cp = _load()
+    out = dict(RESOURCE_DEFAULTS)
+    for key, default in RESOURCE_DEFAULTS.items():
+        try:
+            out[key] = cp.getint("ressourcen", key, fallback=default)
+        except ValueError:
+            pass
+    return out
+
+
+def set_resource_settings(values: dict) -> None:
+    """Speichert die Ressourcen-Einstellungen. / Saves the resource settings."""
+    cp = _load()
+    if not cp.has_section("ressourcen"):
+        cp.add_section("ressourcen")
+    for key in RESOURCE_DEFAULTS:
+        if key in values:
+            cp.set("ressourcen", key, str(int(values[key])))
+    _save(cp)
+
+
 def last_mission() -> str:
     """Pfad zur zuletzt geoeffneten/gespeicherten Mission (Ordner). Leer = keiner."""
     return _load().get("ui", "last_mission", fallback="").strip()

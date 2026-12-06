@@ -174,6 +174,11 @@ class BeaconSpec:
                               # -1 random, 0=Bar3, 1=Bar2, 2=Bar1
     variant: int = -1         # -1 zufaellig, 0..2
                               # -1 random, 0..2
+    yield_by_difficulty: bool = False
+                              # Ertrag zur Laufzeit nach Schwierigkeit (editor#51):
+                              # leicht eine Stufe reicher, schwer eine karger
+                              # yield at run time by difficulty: easy one step
+                              # richer, hard one step poorer
 
 
 @dataclass

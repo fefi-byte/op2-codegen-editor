@@ -630,3 +630,64 @@ def ground_field(bm, x0: int, y0: int, x1: int, y1: int) -> np.ndarray:
     """Boden der Bibliothek je Zelle im Rechteck (inklusive) -> (h, w), -1 = fest."""
     return np.array([[bm.ground_at(x, y) for x in range(x0, x1 + 1)]
                      for y in range(y0, y1 + 1)], dtype=np.int16)
+
+
+# ---------------------------------------------------------------------------
+# Ressourcen (editor#51, OML oml#25): Erz-Baken, Magmaschlote, Fumarolen.
+# Resources: ore beacons, magma vents, fumaroles.
+
+# Arten der Bibliothek (om_resource_kind). Library kinds.
+RESOURCE_COMMON, RESOURCE_RARE, RESOURCE_VENT, RESOURCE_FUMAROLE = 0, 1, 2, 3
+
+
+def resources_available() -> bool:
+    """Kann die Bibliothek Ressourcen setzen (OML ab f0fcf35)?
+    Can the library place resources?"""
+    return is_available() and hasattr(module(), "place_resources")
+
+
+def _strip_indices(op2map) -> np.ndarray:
+    """Index in ``op2map.tiles`` je Zelle (zeilenweise, Form (h, w)): OP2
+    speichert in 32er-Spaltenstreifen. Index into the strip-ordered tiles."""
+    w, h = op2map.width, op2map.height
+    xs = np.arange(w)
+    ys = np.arange(h)
+    return ((xs[None, :] >> 5) * h + ys[:, None]) * 32 + (xs[None, :] & 0x1F)
+
+
+def map_cells_grounds(op2map) -> tuple[np.ndarray, np.ndarray | None]:
+    """Zelltypen und Bodenbits (om_resource_ground) einer beliebigen Karte,
+    zeilenweise als (h, w). Die Boeden kommen ueber die Kachelzuordnung der
+    Karte aus dem Profil (om_resource_tile_grounds), auch fuer geladene Karten.
+
+    Cell types and ground bits of any map, row by row; the grounds come from
+    the map's own tile mappings through the profile, loaded maps included."""
+    raw = np.asarray(op2map.tiles, dtype=np.uint32)[_strip_indices(op2map)]
+    cells = (raw & 0x1F).astype(np.uint8)
+    mapping = ((raw >> 5) & 0x7FF).astype(np.int64)
+    names = [s.filename for s in op2map.tileset_sources]
+    pairs = [(names[m.tileset_index] if m.tileset_index < len(names) else "",
+              m.tile_graphic_index) for m in op2map.tile_mappings]
+    per = np.asarray(module().tile_grounds(profile_(), pairs) or [0], dtype=np.uint8)
+    grounds = np.where(mapping < len(per), per[np.minimum(mapping, len(per) - 1)], 0)
+    return cells, grounds.astype(np.uint8)
+
+
+def place_resources(op2map, spawns, blocked, seed: int, settings: dict):
+    """Ressourcen auf ``op2map`` setzen (om_resources_place): erreichbar von
+    allen Startpunkten, mit Bauplatz fuer das Gebaeude, Bodenregel aus den
+    Kacheln. ``blocked`` (h, w) bool oder None: dort kein Bauplatz (Lava,
+    Vulkane, vorhandene Objekte). ``settings``: Schluessel der Bibliothek
+    (ore_count, ...). Liefert (Fundorte, Kennzahlen) wie
+    op2maplib.place_resources.
+
+    Place resources on the map (reachable from every spawn, room for the
+    building, ground rule from the tiles). Returns (sites, stats)."""
+    if not resources_available():
+        raise RuntimeError(missing_text())
+    cells, grounds = map_cells_grounds(op2map)
+    w, h = op2map.width, op2map.height
+    blk = None if blocked is None else np.asarray(blocked, dtype=np.uint8).reshape(-1).tolist()
+    return module().place_resources(
+        w, h, cells.reshape(-1).tolist(), [tuple(int(v) for v in p[:2]) for p in spawns],
+        blk, int(seed) & 0xFFFFFFFFFFFFFFFF, grounds.reshape(-1).tolist(), **settings)

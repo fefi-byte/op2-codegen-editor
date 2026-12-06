@@ -1476,6 +1476,150 @@ def check_new_map(win, app) -> None:
     check("Objekte der Mission ueberlebten den Kartenwechsel", isinstance(win.objects, list))
 
 
+def check_new_map_resources(win, app) -> None:
+    """Ressourcen automatisch setzen (editor#51): Erz-Baken, Magmaschlote,
+    Fumarolen als normale Objekte, neu wuerfeln ohne neue Karte, Rueckgaengig,
+    config.ini/Projekt, Code (Schlote/Fumarolen, Ertrag nach Schwierigkeit)."""
+    import appconfig
+    from PySide6.QtGui import QAction
+    from PySide6.QtWidgets import QWidget
+    from app import maplib
+    if not maplib.resources_available():
+        check("Ressourcen: Bibliothek kann Ressourcen setzen", False, maplib.missing_text())
+        return
+    start_auto = list(win.auto_resources())
+    win.new_generated_map()
+    pump(app, 20)
+    panel = win.newmap_panel
+    if not check("Ressourcen: Panel offen", panel is not None):
+        return
+    for name in ("newmap_res_an", "newmap_res_grid", "newmap_res_erz_anzahl",
+                 "newmap_res_selten_anzahl", "newmap_res_schlote_anzahl",
+                 "newmap_res_fumarolen_anzahl", "newmap_res_erz_dichte", "newmap_res_erz_reich",
+                 "newmap_res_fair", "newmap_res_schwierigkeit", "newmap_res_wuerfeln"):
+        check(f"Ressourcen: Objektname {name}", panel.findChild(QWidget, name) is not None)
+    check("Ressourcen: in der Gruppe Vulkane & Ressourcen",
+          panel._groups["vulkane"][1].isAncestorOf(panel.res_grid))
+    panel.res_on.setChecked(True)
+    panel.template.setCurrentIndex(panel.template.findData("plains"))
+    panel.size_combo.setCurrentIndex(2)          # 128 x 128
+    panel.spawns.setValue(2)
+    panel.volcanoes.setValue(0)
+    for key, value in (("erz_anzahl", 7), ("selten_anzahl", 3), ("schlote_anzahl", 3),
+                       ("fumarolen_anzahl", 3)):
+        panel.res_fields[key].setValue(value)
+    panel._regenerate()
+    pump(app, 30)
+    auto = win.auto_resources()
+    kinds = sorted({(o.map_id, (o.params or {}).get("ore_type")) for o in auto})
+    check("Ressourcen: nach dem Erzeugen gesetzt", len(auto) >= 10, f"{len(auto)} Objekte")
+    check("Ressourcen: alle vier Arten", len(kinds) == 4, str(kinds))
+    check("Ressourcen: normale Objekte (beacon, sichtbar)",
+          all(o.kind == "beacon" and o in win.objects and o.items for o in auto))
+    check("Ressourcen: Meldung im Panel", "Erz" in panel.res_status.text() or
+          "Ore" in panel.res_status.text(), repr(panel.res_status.text()))
+    # Bodenregel: Schlote nur auf Fels/Lavafels, Fumarolen nie auf Sand.
+    _cells, grounds = maplib.map_cells_grounds(win.map)
+    rock = 2 | 8
+    def ground_(o):
+        return int(grounds[o.tile_y, o.tile_x])
+    vents_ok = all(ground_(o) & rock and not ground_(o) & ~rock
+                   for o in auto if o.map_id == "mapMagmaVent")
+    fum_ok = all(ground_(o) and not ground_(o) & 4 for o in auto if o.map_id == "mapFumarole")
+    check("Ressourcen: Schlote auf Fels/Lavafels", vents_ok)
+    check("Ressourcen: Fumarolen nicht auf Sand", fum_ok)
+    check("Ressourcen: nicht auf Startpunkten",
+          all(abs(o.tile_x - x) + abs(o.tile_y - y) > 4 for o in auto for x, y in win.spawn_points))
+    map_before = win.map.to_bytes()
+    places = sorted((o.tile_x, o.tile_y) for o in auto)
+    panel.res_fields["erz_anzahl"].setValue(14)
+    pump(app, 5)
+    panel.place_resources()
+    pump(app, 5)
+    n_common = sum(1 for o in win.auto_resources() if (o.params or {}).get("ore_type") == 0)
+    check("Ressourcen: Haeufigkeit wirkt ohne neue Karte",
+          n_common > 7 and win.map.to_bytes() == map_before, f"{n_common} Erz")
+    check("Ressourcen: Wert in config.ini", appconfig.resource_settings()["erz_anzahl"] == 14)
+    panel.res_fields["erz_anzahl"].setValue(7)
+    panel.place_resources()
+    again = sorted((o.tile_x, o.tile_y) for o in win.auto_resources())
+    check("Ressourcen: gleicher Seed, gleiche Fundorte", again == places)
+    panel.res_reroll.click()
+    pump(app, 5)
+    rolled = sorted((o.tile_x, o.tile_y) for o in win.auto_resources())
+    check("Ressourcen: Neu wuerfeln aendert die Fundorte, nicht die Karte",
+          rolled != places and win.map.to_bytes() == map_before)
+    panel.res_on.setChecked(False)
+    pump(app, 5)
+    panel.place_resources()
+    check("Ressourcen: Schalter aus entfernt sie", not win.auto_resources())
+    check("Ressourcen: Regler aus", not panel.res_grid.isEnabled())
+    panel.res_on.setChecked(True)
+    panel.res_difficulty.setChecked(True)
+    panel.place_resources()
+    kept = list(win.auto_resources())
+    check("Ressourcen: wieder da", len(kept) >= 10)
+    panel.keep()
+    pump(app, 20)
+    check("Ressourcen: Uebernehmen = ein Rueckgaengig-Schritt",
+          win._undo_stack and win._undo_stack[-1][0] == "ressourcen")
+    win.undo()
+    check("Ressourcen: Rueckgaengig stellt die vorigen wieder her",
+          win.auto_resources() == start_auto and not any(o in win.objects for o in kept))
+    win.redo()
+    check("Ressourcen: Wiederholen setzt sie wieder", win.auto_resources() == kept)
+    from codegen import generate_levelmain
+    cpp = generate_levelmain(win.build_mission())
+    check("Ressourcen: Magmaschlote im Code", "CreateBeacon(mapMagmaVent" in cpp)
+    check("Ressourcen: Fumarolen im Code", "CreateBeacon(mapFumarole" in cpp)
+    check("Ressourcen: Ertrag nach Schwierigkeit im Code",
+          cpp.count("Player[0].Difficulty() - 1") == sum(
+              1 for o in kept if o.map_id == "mapMiningBeacon"))
+    check("Ressourcen: Einstellungen im Projekt",
+          (win._collect_project_data().get("ressourcen") or {}).get("nach_schwierigkeit") == 1)
+    # Von Hand verschieben/loeschen wie jedes Objekt. Delete like any object.
+    one = kept[0]
+    win._mode_set("mission")
+    pump(app, 5)
+    win.on_remove(one.tile_x, one.tile_y)
+    check("Ressourcen: loeschbar", one not in win.objects)
+    win.undo()
+    check("Ressourcen: Loeschen rueckgaengig", one in win.objects)
+    win._mode_set("map")
+    pump(app, 5)
+    # Menue: neu wuerfeln auf der geladenen Karte, von Hand gesetzte bleiben.
+    from app.placed_object import PlacedObject
+    hand = PlacedObject("beacon", one.tile_x, one.tile_y, "mapMiningBeacon", (1, 1),
+                        "Mining Beacon", 0, {"ore_type": 1, "yield_bars": 0},
+                        win._new_object_uid())
+    win._delete_object_silent(one)
+    win._restore_object_silent(hand)
+    act = win.findChild(QAction, "menu_ressourcen")
+    check("Ressourcen: Menuepunkt neu wuerfeln", act is not None)
+    stats = win.resources_reroll(seed=4711)
+    check("Ressourcen: Menue wuerfelt neu", stats is not None and len(win.auto_resources()) >= 10)
+    check("Ressourcen: von Hand gesetzte bleiben", hand in win.objects)
+    check("Ressourcen: kein Fundort an der Hand-Bake",
+          all(max(abs(o.tile_x - hand.tile_x), abs(o.tile_y - hand.tile_y)) > 1
+              for o in win.auto_resources()))
+    check("Ressourcen: Menue = Rueckgaengig-Schritt", win._undo_stack[-1][0] == "ressourcen")
+    # Verwerfen stellt die vorigen Ressourcen wieder her. Discard restores them.
+    before = list(win.auto_resources())
+    win.new_generated_map()
+    pump(app, 20)
+    panel = win.newmap_panel
+    panel.template.setCurrentIndex(panel.template.findData("plains"))
+    panel.size_combo.setCurrentIndex(0)
+    panel._regenerate()
+    pump(app, 30)
+    panel.discard()
+    pump(app, 20)
+    check("Ressourcen: Verwerfen stellt die vorigen wieder her", win.auto_resources() == before)
+    win._delete_object_silent(hand)
+    win.resources_swap(win.auto_resources(), [])
+    win._clear_undo()
+
+
 def check_new_map_layout(win, app) -> None:
     """Panel Neue Karte aufgeraeumt (editor#52): oben fest Groesse/Vorlage/Seed,
     einklappbare Gruppen mit gemerktem Zustand, unten fest Vorschau und Knoepfe,
@@ -2449,6 +2593,7 @@ def run_checks(win, app) -> None:
     check_mission_layout(win, app)
     check_new_map(win, app)
     check_new_map_layout(win, app)
+    check_new_map_resources(win, app)
     check_new_map_templates(win, app)
     check_coarse_map(win, app)
     check_terrain_save(win, app)

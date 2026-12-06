@@ -56,6 +56,9 @@ class _PlacementMixin:
             self._area_apply(obj, back=True)
             self._refresh_overview()
             return
+        if op == "ressourcen":
+            self.resources_swap(obj["neu"], obj["weg"])
+            return
         if op == "place":
             self._delete_object_silent(obj)
             self.statusBar().showMessage(tr("window.status_undo_place", display=obj.display))
@@ -71,6 +74,9 @@ class _PlacementMixin:
             return
         if op == "bereich":
             self._area_apply(obj, back=False)
+        elif op == "ressourcen":
+            self.resources_swap(obj["weg"], obj["neu"])
+            return
         elif op == "place":
             self._restore_object_silent(obj)
         else:

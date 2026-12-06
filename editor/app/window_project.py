@@ -157,6 +157,8 @@ class _ProjectMixin:
             "spawn_points": getattr(self, "spawn_points", []),
             "volcano_points": getattr(self, "volcano_points", []),
             "lava_fields": getattr(self, "lava_fields", []),
+            # Ressourcen-Einstellungen (editor#51). Resource settings.
+            "ressourcen": getattr(self, "resource_settings_project", None),
             "players": [asdict(p) for p in self.players],
             "objects": [o.to_dict() for o in self.objects],
             "building_groups": [asdict(g) for g in self.building_groups],
@@ -549,6 +551,7 @@ class _ProjectMixin:
         self.spawn_points = [list(p) for p in data.get("spawn_points", [])]
         self.volcano_points = [list(p) for p in data.get("volcano_points", [])]
         self.lava_fields = [list(p) for p in data.get("lava_fields", [])]
+        self.resource_settings_project = data.get("ressourcen") or None
         self.load_map(data.get("map", self.map_name))
         self._map_name_pinned = bool(data.get("map_name_chosen", False))
         self._draw_spawn_points()

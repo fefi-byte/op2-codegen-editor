@@ -16,6 +16,7 @@ from .window_overlays import _OverlaysMixin
 from .window_terrain import _TerrainMixin
 from .window_cliffs import _CliffsMixin
 from .window_new_map import _NewMapMixin
+from .window_resources import _ResourcesMixin
 from .history_ import _HistoryMixin
 from .window_mission import _MissionMixin
 
@@ -24,7 +25,7 @@ class EditorWindow(
     _MenuMixin, _SidebarMixin, _OverviewMixin,
     _PlacementMixin, _MapPickMixin, _ProjectMixin,
     _BuildMixin, _OverlaysMixin, _TerrainMixin, _CliffsMixin,
-    _NewMapMixin, _HistoryMixin, _MissionMixin, QMainWindow,
+    _NewMapMixin, _ResourcesMixin, _HistoryMixin, _MissionMixin, QMainWindow,
 ):
     def _state_create(self):
         """Jeden Zustand des Fensters VOR allem anderen anlegen.
@@ -132,6 +133,8 @@ class EditorWindow(
         self.spawn_points: list = []
         self.volcano_points: list = []
         self.lava_fields: list = []
+        # Ressourcen-Einstellungen des Projekts (editor#51), None = config.ini.
+        self.resource_settings_project: dict | None = None
         self.newmap_panel = None
         self.mission_folder: Path | None = None
         self._next_object_id = 1

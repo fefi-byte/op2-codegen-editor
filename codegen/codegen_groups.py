@@ -132,11 +132,29 @@ def _emit_base_layout(mission: Mission, ctx: dict) -> list[str]:
                     ore = {0: "OreTypeCommon", 1: "OreTypeRare"}.get(
                         int(getattr(b, "ore_type", -1)), "OreTypeRandom")
                     # yield_bars: -1 random, 0=Bar3, 1=Bar2, 2=Bar1
-                    yld = {0: "Bar3", 1: "Bar2", 2: "Bar1"}.get(
-                        int(getattr(b, "yield_bars", -1)), "BarRandom")
+                    base = int(getattr(b, "yield_bars", -1))
+                    yld = {0: "Bar3", 1: "Bar2", 2: "Bar1"}.get(base, "BarRandom")
+                    if getattr(b, "yield_by_difficulty", False):
+                        # Reichhaltigkeit nach Schwierigkeit (editor#51): normal
+                        # wie gesetzt, leicht eine Stufe reicher (Bar3 = 0),
+                        # schwer eine karger. Ohne festen Ertrag: Bar2.
+                        # By difficulty: normal as set, easy richer, hard poorer.
+                        base = base if base in (0, 1, 2) else 1
+                        lines.append(
+                            f"        {{ int _y = {base} + Player[0].Difficulty() - 1; "
+                            f"if (_y < Bar3) _y = Bar3; if (_y > Bar1) _y = Bar1; "
+                            f"TethysGame::CreateBeacon(mapMiningBeacon, "
+                            f"{_xypos(b.x, b.y)}, {ore}, _y, VariantRandom); }}")
+                        continue
                     lines.append(
                         f"        TethysGame::CreateBeacon(mapMiningBeacon, "
                         f"{_xypos(b.x, b.y)}, {ore}, {yld}, VariantRandom);")
+                elif (b.beacon_type or "").endswith(("MagmaVent", "Fumarole")):
+                    # Magmaschlote und Fumarolen fehlten bisher im Code
+                    # (editor#51). Magma vents and fumaroles were not emitted.
+                    lines.append(
+                        f"        TethysGame::CreateBeacon({mapid(b.beacon_type)}, "
+                        f"{_xypos(b.x, b.y)}, -1, -1, -1);")
             # tubes + walls (Gaia)
             for w in walls:
                 wt = w.wall_type or "mapTube"

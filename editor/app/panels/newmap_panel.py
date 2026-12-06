@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QFrame, QProgressBar, QSlider, QScrollArea
+from PySide6.QtWidgets import QFrame, QGridLayout, QProgressBar, QSlider, QScrollArea
 
 from ..common import *
 from ..net_worker import NetWorker
@@ -353,6 +353,7 @@ class NewMapPanel(QWidget):
         self.volcano_lava.setChecked(False)
         self.volcano_lava.setToolTip(tr("newmap.vulkan_lavazone_hint"))
         self._add_row(form, "", self.volcano_lava)
+        self._build_resources(form)
 
         # --- Rechnen (nur gelernter Generator) / computation (learned only) ---
         form = self._group(groups, "rechnen")
@@ -660,6 +661,158 @@ class NewMapPanel(QWidget):
         self.info_toggle.setToolTip("\n".join(lines) or tr("newmap.gruppe_info_hint"))
 
     # ------------------------------------------------------------------
+    # Ressourcen (editor#51): Erz-Baken, Magmaschlote, Fumarolen. Die Fundorte
+    # rechnet OP2MappingLib; gesetzt werden normale Objekte. Aendern der Regler
+    # rechnet nur die Fundorte neu, nicht die Karte.
+    # Resources: sites from OP2MappingLib, placed as ordinary objects. The
+    # sliders only recompute the sites, not the map.
+
+    # (Schluessel, Spalte) der Zahlenfelder. Spin boxes by (key, column).
+    _RES_ROWS = (("erz", ("erz_anzahl", "erz_dichte", "erz_reich")),
+                 ("selten", ("selten_anzahl", None, None)),
+                 ("schlote", ("schlote_anzahl", "schlote_dichte", None)),
+                 ("fumarolen", ("fumarolen_anzahl", "fumarolen_dichte", None)))
+
+    def _build_resources(self, form: QFormLayout) -> None:
+        values = self._window.resource_settings()
+        self._res_offset = 0
+        self._res_backup: list = []
+        self.res_on = QCheckBox(tr("newmap.res_an"))
+        self.res_on.setObjectName("newmap_res_an")
+        self.res_on.setToolTip(tr("newmap.res_an_hint"))
+        self.res_on.setChecked(bool(values["an"]))
+        self._add_row(form, tr("newmap.lbl_ressourcen"), self.res_on)
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(4)
+        grid.setVerticalSpacing(2)
+        for col, key in enumerate(("anzahl", "dichte", "reich"), start=1):
+            head = QLabel(tr(f"newmap.res_{key}"))
+            head.setToolTip(tr(f"newmap.res_{key}_hint"))
+            head.setProperty("secondary", "true")
+            grid.addWidget(head, 0, col)
+        self.res_fields: dict[str, QSpinBox] = {}
+        for row, (kind, keys) in enumerate(self._RES_ROWS, start=1):
+            label = QLabel(tr(f"newmap.res_{kind}"))
+            label.setToolTip(tr(f"newmap.res_{kind}_hint"))
+            grid.addWidget(label, row, 0)
+            for col, key in enumerate(keys, start=1):
+                if key is None:
+                    # Seltenerz teilt Dichte/Reichhaltigkeit mit Erz; Schlote
+                    # und Fumarolen haben keinen Ertrag. Rare ore shares
+                    # density/richness with ore; vents and fumaroles have no yield.
+                    dash = QLabel("=" if kind == "selten" else "–")
+                    dash.setAlignment(Qt.AlignCenter)
+                    dash.setToolTip(tr("newmap.res_wie_erz_hint" if kind == "selten"
+                                       else "newmap.res_kein_ertrag_hint"))
+                    grid.addWidget(dash, row, col)
+                    continue
+                spin = QSpinBox()
+                spin.setObjectName(f"newmap_res_{key}")
+                if key.endswith("_anzahl"):
+                    spin.setRange(0, 40)
+                    spin.setToolTip(tr("newmap.res_anzahl_hint"))
+                else:
+                    spin.setRange(0, 100)
+                    spin.setSuffix(" %")
+                    spin.setToolTip(tr(f"newmap.res_{key.split('_')[1]}_hint"))
+                spin.setValue(int(values[key]))
+                spin.valueChanged.connect(self._res_changed)
+                grid.addWidget(spin, row, col)
+                self.res_fields[key] = spin
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(2, 1)
+        grid.setColumnStretch(3, 1)
+        self.res_grid = QWidget()
+        self.res_grid.setObjectName("newmap_res_grid")
+        self.res_grid.setLayout(grid)
+        self._add_row(form, "", self.res_grid)
+        self.res_fair = QCheckBox(tr("newmap.res_fair"))
+        self.res_fair.setObjectName("newmap_res_fair")
+        self.res_fair.setToolTip(tr("newmap.res_fair_hint"))
+        self.res_fair.setChecked(bool(values["fair"]))
+        self._add_row(form, "", self.res_fair)
+        self.res_difficulty = QCheckBox(tr("newmap.res_schwierigkeit"))
+        self.res_difficulty.setObjectName("newmap_res_schwierigkeit")
+        self.res_difficulty.setToolTip(tr("newmap.res_schwierigkeit_hint"))
+        self.res_difficulty.setChecked(bool(values["nach_schwierigkeit"]))
+        self._add_row(form, "", self.res_difficulty)
+        row_ = QHBoxLayout()
+        row_.setContentsMargins(0, 0, 0, 0)
+        self.res_reroll = QPushButton(tr("newmap.res_wuerfeln"))
+        self.res_reroll.setObjectName("newmap_res_wuerfeln")
+        self.res_reroll.setToolTip(tr("newmap.res_wuerfeln_hint"))
+        self.res_reroll.clicked.connect(self._res_reroll)
+        row_.addWidget(self.res_reroll)
+        self.res_status = QLabel("")
+        self.res_status.setObjectName("newmap_res_status")
+        self.res_status.setWordWrap(True)
+        self.res_status.setProperty("secondary", "true")
+        row_.addWidget(self.res_status, 1)
+        holder = QWidget()
+        holder.setLayout(row_)
+        self._add_row(form, "", holder)
+        for box in (self.res_on, self.res_fair, self.res_difficulty):
+            box.toggled.connect(self._res_changed)
+        self._res_timer = QTimer(self)
+        self._res_timer.setSingleShot(True)
+        self._res_timer.setInterval(250)
+        self._res_timer.timeout.connect(lambda: self.place_resources())
+        self._res_enable()
+
+    def res_values(self) -> dict:
+        """Ressourcen-Einstellungen aus den Reglern. Settings from the widgets."""
+        out = {key: spin.value() for key, spin in self.res_fields.items()}
+        out["an"] = 1 if self.res_on.isChecked() else 0
+        out["fair"] = 1 if self.res_fair.isChecked() else 0
+        out["nach_schwierigkeit"] = 1 if self.res_difficulty.isChecked() else 0
+        return out
+
+    def _res_enable(self) -> None:
+        on = self.res_on.isChecked()
+        for widget in (self.res_grid, self.res_fair, self.res_difficulty, self.res_reroll):
+            widget.setEnabled(on)
+
+    def _res_changed(self, *_args) -> None:
+        self._res_enable()
+        self._window.set_resource_settings(self.res_values())
+        self._res_timer.start()
+
+    def _res_reroll(self) -> None:
+        """Neu wuerfeln: andere Fundorte auf derselben Karte. Reroll the sites."""
+        self._res_offset = int(np.random.default_rng().integers(1, 2 ** 31))
+        self.place_resources()
+
+    def place_resources(self, force: bool = False) -> None:
+        """Automatisch gesetzte Ressourcen der gezeigten Karte ersetzen (ohne
+        Rueckgaengig-Schritt; den gibt es beim Uebernehmen). Replace the
+        auto-placed resources of the shown map (undo step on keep)."""
+        self._res_timer.stop()
+        win = self._window
+        gen = self._result
+        if gen is None or win.map is None or (self._worker is not None and not force):
+            return
+        old = win.auto_resources()
+        if not self.res_on.isChecked():
+            win.resources_swap(old, [])
+            self.res_status.setText("")
+            return
+        if not maplib.resources_available():
+            self.res_status.setText(maplib.missing_text())
+            return
+        # Lava-moegliche Zonen bleiben frei, auch wenn sie (Schalter aus) keine
+        # Lavafelder der Mission werden. Lava-possible zones stay free.
+        zones = [c for z in (gen.lava_zones or []) for c in z]
+        seed = (int(self.seed.value()) * 1000003 + self._res_offset) & 0x7FFFFFFF
+        try:
+            new, stats = win.resources_compute(seed, self.res_values(), zones)
+        except Exception as e:                     # noqa: BLE001
+            self.res_status.setText(f"{type(e).__name__}: {e}")
+            return
+        win.resources_swap(old, new)
+        self.res_status.setText(win.resources_text(stats))
+
+    # ------------------------------------------------------------------
     def start(self):
         """Zustand der aktuellen Karte sichern und erste Fassung erzeugen."""
         win = self._window
@@ -674,6 +827,10 @@ class NewMapPanel(QWidget):
             "map_file": getattr(win, "_map_file", None),
             "pinned": getattr(win, "_map_name_pinned", False),
         }
+        # Ressourcen von vor dem Panel: Verwerfen stellt sie wieder her,
+        # Uebernehmen macht den Tausch zu einem Rueckgaengig-Schritt.
+        # Resources from before the panel: restored on discard, one undo step on keep.
+        self._res_backup = win.auto_resources()
         self._apply_template()
 
     def keep(self):
@@ -682,7 +839,11 @@ class NewMapPanel(QWidget):
             return                              # rechnet noch / still computing
         if self._result is None:
             self._regenerate()
-        self._window.close_newmap_panel(keep=True)
+        win = self._window
+        now = win.auto_resources()
+        if now != self._res_backup:
+            win._push_undo("ressourcen", {"weg": list(self._res_backup), "neu": now})
+        win.close_newmap_panel(keep=True)
 
     def discard(self):
         """Vorherige Karte wiederherstellen und das Panel schliessen."""
@@ -695,6 +856,7 @@ class NewMapPanel(QWidget):
         backup = self._backup
         if not backup:
             return
+        win.resources_swap(win.auto_resources(), list(self._res_backup))
         if backup["bytes"] is not None:
             from op2map import Op2Map
             win.map = Op2Map(backup["bytes"])
@@ -880,6 +1042,7 @@ class NewMapPanel(QWidget):
             self._result = maplib.generate_map(params)
             self._shown = None
             self._window.apply_generated_map(self._result, params)
+            self.place_resources()
             self.stats.setText(self._summary(self._result))
         except Exception as e:
             self.stats.setText(f"{type(e).__name__}: {e}")
@@ -1000,6 +1163,7 @@ class NewMapPanel(QWidget):
         else:
             with prot.step("Uebernehmen (Karte, Ansicht)"):
                 self._window.apply_generated_map(gen, worker.params)
+        self.place_resources(force=True)
         self.stats.setText(self._summary(gen))
         if worker.device_used:
             self.net_device_used.setText(tr("newmap.rechnen_benutzt", was=worker.device_used))

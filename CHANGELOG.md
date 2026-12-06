@@ -8,6 +8,21 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **New map: resources** (editor#51, OML oml#25): the group *Volcanoes &
+  resources* places mining beacons (common and rare ore), magma vents and
+  fumaroles after generating, as ordinary objects (movable, deletable, undo).
+  Per kind frequency (sites per 128 x 128 tiles), density (spread .. in
+  fields), richness for ore; options *Fair per start* and *Richness by
+  difficulty* (the mission sets the beacons' yield at start: easy one step
+  richer, hard one step poorer, `Player[0].Difficulty()`). Sites come from
+  OP2MappingLib `place_resources`: reachable from every start, room for mine /
+  Magma Well / Geothermal Plant, ground rule (vents on rock/lava rock,
+  fumaroles never on sand), lava zones, volcanoes and hand-placed objects kept
+  free, same seed = same sites. *Reroll* picks other sites without a new map;
+  Edit -> *Reroll resources* does the same on any loaded map. Settings in
+  config.ini `[ressourcen]` and in the project. Checked in the original game
+  (OP2TestHarness): every site of a 128 x 128 test map took its mine, Magma
+  Well or Geothermal Plant, and the yields per difficulty were as set.
 - **Map view: tile coordinate rulers** (editor#46): rulers along the top (x)
   and left (y) edge of the map show the editor tile coordinates of the
   visible area (0-based, as in the status bar, actions and start locations)
@@ -43,6 +58,10 @@ and the project follows [Semantic Versioning](https://semver.org/).
   Without a usable GPU everything runs on the CPU as before.
 
 ### Fixed
+- **Magma vents and fumaroles reach the game** (editor#51): placed magma
+  vents and fumaroles were left out of the generated code (only mining
+  beacons were created); they are now created with
+  `TethysGame::CreateBeacon(mapMagmaVent / mapFumarole, ...)`.
 - **New map: "Computed on" shows what really ran** (editor#44, OML oml#22):
   the panel line and `logs/neue_karte.log` now come from the network runs the
   library reports for the sketch and the painting (`om_mapgen_device_used`),
@@ -102,6 +121,8 @@ and the project follows [Semantic Versioning](https://semver.org/).
   as the mission's own map (the original stays untouched).
 
 ### Changed
+- **OP2MappingLib submodule f0fcf35** (oml#25): resources API
+  (`place_resources`, `tile_grounds`); maps themselves are unchanged.
 - **New map panel tidied up** (editor#52): size, template and seed stay
   fixed at the top; all other settings sit in collapsible groups (Terrain,
   Shapes, Players, Volcanoes & resources, Computation) and only that middle

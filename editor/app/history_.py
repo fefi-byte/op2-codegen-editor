@@ -39,6 +39,8 @@ class _HistoryMixin:
         if op == "bereich":
             x, y, w, h = obj["neu"]
             return tr("window.verlauf_bereich", name=obj["name"], x=x, y=y, w=w, h=h)
+        if op == "ressourcen":
+            return tr("window.verlauf_ressourcen", n=len(obj["neu"]))
         if op == "place":
             return tr("window.verlauf_place", display=obj.display)
         return tr("window.verlauf_remove", display=obj.display)

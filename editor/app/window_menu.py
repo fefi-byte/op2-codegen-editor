@@ -53,6 +53,12 @@ class _MenuMixin:
         a = QAction(tr("window.menu_lava_fields"), self)
         a.triggered.connect(self.edit_lava_fields)
         edit_menu.addAction(a)
+        # Ressourcen der Karte neu wuerfeln (editor#51), Einstellungen wie im
+        # Panel Neue Karte. Reroll the map's resources.
+        a = QAction(tr("window.menu_ressourcen"), self)
+        a.setObjectName("menu_ressourcen")
+        a.triggered.connect(lambda: self.resources_reroll())
+        edit_menu.addAction(a)
         edit_menu.addSeparator()
         # Stand frueher als "Alles loeschen" in der Werkzeugleiste, direkt neben
         # Build und Testen -- ein Fehlklick loeschte alle Objekte und Gruppen
