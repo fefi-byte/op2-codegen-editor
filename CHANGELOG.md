@@ -102,6 +102,18 @@ and the project follows [Semantic Versioning](https://semver.org/).
   as the mission's own map (the original stays untouched).
 
 ### Changed
+- **New map panel tidied up** (editor#52): size, template and seed stay
+  fixed at the top; all other settings sit in collapsible groups (Terrain,
+  Shapes, Players, Volcanoes & resources, Computation) and only that middle
+  part scrolls. Preview, progress, "Generate in good quality"/"Cancel", the result line
+  and Keep/Discard stay fixed at the bottom, so the buttons remain visible in
+  small windows; the preview shrinks when the window is low. "Computed on",
+  hash, timings and "Copy" moved into a collapsible "Computation details" row
+  (its tooltip shows them while collapsed). Every percentage slider now shows
+  its value, labels are shorter ("Details:"), and explanations moved into
+  tooltips (the hint text above the buttons is now their tooltip). Open groups
+  are kept in config.ini as `[ui] neue_karte_offen` (default: Terrain, Shapes,
+  Players open). Values, defaults and the generated map are unchanged.
 - **New map: no preset lava zone around volcanoes** (editor#50): generating
   a map (classic and learned) no longer takes the zone around each volcano
   (about 300 tiles, `lavaPossible`) over as the mission's lava fields. The

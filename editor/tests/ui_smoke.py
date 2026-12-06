@@ -1414,7 +1414,7 @@ def check_new_map(win, app) -> None:
     # Without the switch no lava zone around the volcano; the volcano stays.
     check("Lava-Zone um Vulkane: Standard aus", not panel2.volcano_lava.isChecked())
     check("Schalter Lava-Zone sichtbar",
-          panel2._form.isRowVisible(panel2.volcano_lava))
+          panel2._row_visible(panel2.volcano_lava))
     panel2._regenerate()
     pump(app, 30)
     check("Vulkan ohne Schalter gesetzt", len(win.volcano_points) == 1,
@@ -1474,6 +1474,106 @@ def check_new_map(win, app) -> None:
     check("Malmodus beendet", not win.view.lava_paint_enabled)
     check("Karte laesst sich schreiben", win.terrain_map_bytes() is not None)
     check("Objekte der Mission ueberlebten den Kartenwechsel", isinstance(win.objects, list))
+
+
+def check_new_map_layout(win, app) -> None:
+    """Panel Neue Karte aufgeraeumt (editor#52): oben fest Groesse/Vorlage/Seed,
+    einklappbare Gruppen mit gemerktem Zustand, unten fest Vorschau und Knoepfe,
+    auch bei kleiner Fensterhoehe bedienbar.
+
+    Tidied New map panel: fixed top, collapsible groups remembered in
+    config.ini, fixed bottom, usable at a small window height."""
+    import appconfig
+    from PySide6.QtWidgets import QLabel, QWidget
+    saved = appconfig._load()
+    before = (saved.get("ui", "neue_karte_offen")
+              if saved.has_option("ui", "neue_karte_offen") else None)
+    win.new_generated_map()
+    pump(app, 20)
+    panel = win.newmap_panel
+    if not check("Neue Karte: Panel fuer den Aufbau", panel is not None):
+        return
+    names = ["newmap_size", "newmap_template", "newmap_seed", "newmap_dice",
+             "newmap_scroll", "newmap_bottom", "newmap_keep", "newmap_discard",
+             "newmap_good", "newmap_stop", "newmap_progress", "newmap_preview",
+             "newmap_stats", "newmap_info_toggle", "newmap_info_copy"]
+    keys = ["gelaende", "formen", "spieler", "vulkane", "rechnen"]
+    names += [f"newmap_gruppe_{k}" for k in keys]
+    missing = [n for n in names if panel.findChild(QWidget, n) is None]
+    check("Neue Karte: Objektnamen der Bedienelemente", not missing, str(missing))
+    inner = panel.scroll.widget()
+
+    def in_scroll(w):
+        return inner.isAncestorOf(w)
+    check("Neue Karte: Groesse/Vorlage/Seed oben fest (nicht im Scrollbereich)",
+          not any(in_scroll(w) for w in (panel.size_combo, panel.template, panel.seed)))
+    check("Neue Karte: Knoepfe/Vorschau unten fest (nicht im Scrollbereich)",
+          not any(in_scroll(w) for w in (panel.keep_btn, panel.cancel_btn, panel.net_good,
+                                         panel.net_image, panel.net_bar, panel.stats)))
+    check("Neue Karte: Regler in den Gruppen",
+          all(in_scroll(w) for w in (panel.mix_sliders["mud"], panel.cliffs, panel.spawns,
+                                     panel.volcano_lava, panel.net_threads, panel.net_device)))
+    # Gruppen einklappen, Zustand in der config.ini, beim naechsten Oeffnen gleich.
+    # Collapse groups; state in config.ini, same on the next open.
+    panel.set_group_open("formen", False)
+    panel.set_group_open("vulkane", True)
+    panel.set_group_open("info", True)
+    pump(app, 5)
+    check("Neue Karte: zugeklappte Gruppe verbirgt ihre Regler",
+          not panel.cliffs.isVisibleTo(panel) and panel.volcano_lava.isVisibleTo(panel))
+    stored = appconfig.newmap_open_groups()
+    check("Neue Karte: Gruppenzustand in config.ini",
+          "formen" not in stored and {"vulkane", "info", "gelaende"} <= stored, str(sorted(stored)))
+    panel.discard()
+    pump(app, 20)
+    win.new_generated_map()
+    pump(app, 20)
+    panel = win.newmap_panel
+    check("Neue Karte: Gruppenzustand beim Wiederoeffnen",
+          not panel.group_open("formen") and panel.group_open("vulkane")
+          and panel.group_open("info"))
+    # Klassischer Generator: Rechnen und Rechendetails weg, Zeilen wie bisher.
+    # Classic generator: computation group and details hidden.
+    panel.template.setCurrentIndex(panel.template.findData("plains"))
+    panel._timer.stop()
+    pump(app, 5)
+    check("Neue Karte: Rechnen nur beim gelernten Generator",
+          not panel.findChild(QWidget, "newmap_gruppe_rechnen").isVisibleTo(panel)
+          and not panel.info_toggle.isVisibleTo(panel))
+    check("Neue Karte: klassische Zeilen sichtbar",
+          panel._row_visible(panel.roughness) and panel._row_visible(panel.volcanoes)
+          and not panel._row_visible(panel.lava_rock))
+    # Prozentanzeigen einheitlich. Uniform percentage labels.
+    panel.cliffs.setValue(12)
+    panel._timer.stop()
+    box = panel._row_box[panel.cliffs]
+    texts = [l.text() for l in box.findChildren(QLabel)]
+    check("Neue Karte: Prozentanzeige an Reglern", "12 %" in texts, str(texts))
+    # Kleine Fensterhoehe: Uebernehmen/Verwerfen bleiben im Panel sichtbar.
+    # Small window height: keep/discard stay visible inside the panel.
+    size_before = win.size()
+    win.resize(size_before.width(), 560)
+    pump(app, 30)
+
+    def shown(w):
+        if not w.isVisibleTo(panel):
+            return False
+        top_left = w.mapTo(panel, w.rect().topLeft())
+        bottom_right = w.mapTo(panel, w.rect().bottomRight())
+        return panel.rect().contains(top_left) and panel.rect().contains(bottom_right)
+    check("Neue Karte: kleine Fensterhoehe, Knoepfe sichtbar",
+          shown(panel.keep_btn) and shown(panel.cancel_btn) and shown(panel.seed),
+          f"Panelhoehe {panel.height()}")
+    win.resize(size_before)
+    pump(app, 20)
+    panel.discard()
+    pump(app, 20)
+    cp = appconfig._load()
+    if before is None:
+        cp.remove_option("ui", "neue_karte_offen")
+    else:
+        cp.set("ui", "neue_karte_offen", before)
+    appconfig._save(cp)
 
 
 def check_new_map_templates(win, app) -> None:
@@ -2348,6 +2448,7 @@ def run_checks(win, app) -> None:
     win._mode_set("mission")
     check_mission_layout(win, app)
     check_new_map(win, app)
+    check_new_map_layout(win, app)
     check_new_map_templates(win, app)
     check_coarse_map(win, app)
     check_terrain_save(win, app)

@@ -604,6 +604,29 @@ def set_compute_device(device: int) -> None:
     _save(cp)
 
 
+def newmap_open_groups(default=frozenset()) -> set[str]:
+    """Aufgeklappte Gruppen im Panel Neue Karte ([ui] neue_karte_offen,
+    kommagetrennt, z. B. ``gelaende,formen,spieler``; leer = alle zu). Fehlt
+    der Schluessel, gilt ``default`` (editor#52).
+
+    Expanded groups of the New map panel, comma-separated; missing = default.
+    """
+    cp = _load()
+    if not cp.has_option("ui", "neue_karte_offen"):
+        return set(default)
+    val = cp.get("ui", "neue_karte_offen", fallback="")
+    return {p.strip().lower() for p in val.split(",") if p.strip()}
+
+
+def set_newmap_open_groups(keys) -> None:
+    """Speichert die aufgeklappten Gruppen. / Saves the expanded groups."""
+    cp = _load()
+    if not cp.has_section("ui"):
+        cp.add_section("ui")
+    cp.set("ui", "neue_karte_offen", ",".join(sorted(keys)))
+    _save(cp)
+
+
 def last_mission() -> str:
     """Pfad zur zuletzt geoeffneten/gespeicherten Mission (Ordner). Leer = keiner."""
     return _load().get("ui", "last_mission", fallback="").strip()

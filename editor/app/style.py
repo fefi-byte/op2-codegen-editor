@@ -471,6 +471,22 @@ QLabel[role="section"] {{
     letter-spacing: 0.5px;
 }}
 
+/* === Einklappbare Gruppen (Neue Karte) / collapsible groups === */
+QPushButton[role="group"] {{
+    background-color: transparent;
+    color: {BLUE};
+    font-weight: bold;
+    font-size: 9pt;
+    text-align: left;
+    border: none;
+    border-bottom: 1px solid {BORDER};
+    border-radius: 0px;
+    padding: 4px 4px 3px 4px;
+}}
+QPushButton[role="group"]:hover {{
+    background-color: {SURFACE0};
+}}
+
 /* === Status Bar === */
 QStatusBar {{
     background-color: {CRUST};

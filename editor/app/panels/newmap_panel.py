@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QProgressBar, QSlider, QScrollArea
+from PySide6.QtWidgets import QFrame, QProgressBar, QSlider, QScrollArea
 
 from ..common import *
 from ..net_worker import NetWorker
@@ -41,6 +41,11 @@ TEMPLATE_KEYS = ["plains", "canyon", "desert", "islands", "ice", "newterra", "ne
 # coherent overgrown areas in the original maps.
 FAMILY_KEYS = ["mud", "veg", "roc", "san", "sno"]
 
+# Gruppen, die beim ersten Oeffnen aufgeklappt sind; selten genutzte (Vulkane,
+# Rechnen, Rechendetails) bleiben zu. Danach gilt [ui] neue_karte_offen.
+# Groups open on first use; rarely used ones stay closed.
+DEFAULT_OPEN = frozenset({"gelaende", "formen", "spieler"})
+
 
 class NewMapPanel(QWidget):
     def __init__(self, window):
@@ -62,23 +67,35 @@ class NewMapPanel(QWidget):
         self._shown = None
         self._progress_start: tuple[float, float] | None = None   # (Zeit, Anteil)
 
+        # Aufbau (editor#52): oben fest Groesse/Vorlage/Seed, in der Mitte
+        # einklappbare Gruppen (scrollen nur dort), unten fest Vorschau,
+        # Fortschritt, Ergebnis und die Knoepfe -- auch bei kleiner Fensterhoehe
+        # bleiben Uebernehmen/Verwerfen sichtbar.
+        # Layout: size/template/seed fixed at the top, collapsible groups in the
+        # middle (only they scroll), preview, progress, result and the buttons
+        # fixed at the bottom -- keep/discard stay visible at small heights.
         root = QVBoxLayout(self)
         root.setContentsMargins(4, 4, 4, 4)
+        root.setSpacing(4)
+        # Formularzeile je Feld, damit Zeilen ueber Gruppen hinweg ein- und
+        # ausgeblendet werden koennen. Form row per field across the groups.
+        self._rows: dict[QWidget, QFormLayout] = {}
+        self._groups: dict[str, tuple[QPushButton, QWidget]] = {}
+        self._row_box: dict[QWidget, QWidget] = {}
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        inner = QWidget()
-        form = QFormLayout(inner)
-
+        top = QFormLayout()
+        top.setContentsMargins(8, 0, 0, 0)
+        top.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         self.size_combo = QComboBox()
-        self._form = form
+        self.size_combo.setObjectName("newmap_size")
         for w, h in SIZES:
             self.size_combo.addItem(f"{w} × {h}", (w, h))
         self.size_combo.setCurrentIndex(2)
-        form.addRow(tr("newmap.lbl_size"), self.size_combo)
+        self.size_combo.setToolTip(tr("newmap.size_hint"))
+        self._add_row(top, tr("newmap.lbl_size"), self.size_combo)
 
         self.template = QComboBox()
+        self.template.setObjectName("newmap_template")
         for key in TEMPLATE_KEYS:
             self.template.addItem(tr(f"newmap.tpl_{key}"), key)
         # Standard ist das gelernte Modell, wenn es laufen kann.
@@ -86,38 +103,49 @@ class NewMapPanel(QWidget):
         if maplib.learned_available():
             self.template.setCurrentIndex(TEMPLATE_KEYS.index("netz"))
         self.template.currentIndexChanged.connect(self._apply_template)
-        form.addRow(tr("newmap.lbl_template"), self.template)
+        self.template.setToolTip(tr("newmap.template_hint"))
+        self._add_row(top, tr("newmap.lbl_template"), self.template)
 
         seed_row = QHBoxLayout()
         seed_row.setContentsMargins(0, 0, 0, 0)
         self.seed = QSpinBox()
+        self.seed.setObjectName("newmap_seed")
         self.seed.setRange(0, 999999)
         self.seed.setValue(1234)
+        self.seed.setToolTip(tr("newmap.seed_hint"))
         seed_row.addWidget(self.seed, 1)
         dice = QPushButton(tr("newmap.btn_dice"))
+        dice.setObjectName("newmap_dice")
+        dice.setToolTip(tr("newmap.dice_hint"))
         dice.clicked.connect(self._roll_seed)
         seed_row.addWidget(dice)
         holder = QWidget()
         holder.setLayout(seed_row)
-        form.addRow(tr("newmap.lbl_seed"), holder)
+        self._add_row(top, tr("newmap.lbl_seed"), holder)
+        root.addLayout(top)
 
-        mix_label = QLabel(tr("newmap.lbl_mix"))
-        mix_label.setProperty("role", "section")
-        form.addRow(mix_label)
+        scroll = QScrollArea()
+        scroll.setObjectName("newmap_scroll")
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setMinimumHeight(60)
+        self.scroll = scroll
+        inner = QWidget()
+        groups = QVBoxLayout(inner)
+        groups.setContentsMargins(0, 0, 0, 0)
+        groups.setSpacing(2)
+
+        # --- Gelaende / terrain ---
+        form = self._group(groups, "gelaende")
         self.mix_sliders: dict[str, QSlider] = {}
         self.mix_values: dict[str, QLabel] = {}
         for key in FAMILY_KEYS:
             slider = QSlider(Qt.Horizontal)
             slider.setRange(0, 100)
-            value = QLabel("0 %")
-            value.setMinimumWidth(42)
-            row = QHBoxLayout()
-            row.setContentsMargins(0, 0, 0, 0)
-            row.addWidget(slider, 1)
-            row.addWidget(value)
-            box = QWidget()
-            box.setLayout(row)
-            form.addRow(tr(f"newmap.fam_{key}"), box)
+            slider.setToolTip(tr("newmap.mix_hint"))
+            box, value = self._value_box(slider, None)
+            self._add_row(form, tr(f"newmap.fam_{key}"), box)
             self.mix_sliders[key] = slider
             if key == "sno":
                 self._sno_box = box
@@ -130,7 +158,8 @@ class NewMapPanel(QWidget):
         # Default 0: measured, a rugged biome border doubles the tile errors
         # without making the map more interesting.
         self.roughness.setValue(0)
-        form.addRow(tr("newmap.lbl_roughness"), self.roughness)
+        self.roughness.setToolTip(tr("newmap.roughness_hint"))
+        self._add_row(form, tr("newmap.lbl_roughness"), self._pct_box(self.roughness))
 
         # Mindestgroesse eines Bioms: kleinere Flecken gehen im Nachbarbiom
         # auf, statt als Sprenkel stehen zu bleiben.
@@ -139,38 +168,27 @@ class NewMapPanel(QWidget):
         self.min_biome = QSlider(Qt.Horizontal)
         self.min_biome.setRange(0, 40)          # Zehntelprozent der Kartenflaeche
         self.min_biome.setValue(6)
-        self.min_biome_value = QLabel("")
-        min_row = QHBoxLayout()
-        min_row.setContentsMargins(0, 0, 0, 0)
-        min_row.addWidget(self.min_biome, 1)
-        min_row.addWidget(self.min_biome_value)
-        min_box = QWidget()
-        min_box.setLayout(min_row)
+        self.min_biome.setToolTip(tr("newmap.min_biome_hint"))
+        min_box, self.min_biome_value = self._value_box(self.min_biome, None)
         self._min_box = min_box
-        form.addRow(tr("newmap.lbl_min_biome"), min_box)
+        self._add_row(form, tr("newmap.lbl_min_biome"), min_box)
 
         # Gelernter Generator: wie oft die Biome wechseln.
         # Learned generator: how often the biomes change.
         self.biome_rest = QSlider(Qt.Horizontal)
         self.biome_rest.setRange(0, 100)
         self.biome_rest.setToolTip(tr("newmap.biom_ruhe_hint"))
-        self.biome_rest_value = QLabel("0 %")
-        self.biome_rest_value.setMinimumWidth(42)
-        rest_row = QHBoxLayout()
-        rest_row.setContentsMargins(0, 0, 0, 0)
-        rest_row.addWidget(self.biome_rest, 1)
-        rest_row.addWidget(self.biome_rest_value)
-        rest_box = QWidget()
-        rest_box.setLayout(rest_row)
+        rest_box, self.biome_rest_value = self._value_box(self.biome_rest, None)
+        self.biome_rest_value.setText("0 %")
         self._rest_box = rest_box
-        form.addRow(tr("newmap.lbl_biom_ruhe"), rest_box)
+        self._add_row(form, tr("newmap.lbl_biom_ruhe"), rest_box)
 
         # Gelernter Generator: grosse Hochflaechen und Kessel, an deren Klippen
         # die Boeden wechseln. Large uplands and basins, grounds change at cliffs.
         self.large_shape = QSlider(Qt.Horizontal)
         self.large_shape.setRange(0, 100)
         self.large_shape.setToolTip(tr("newmap.grossform_hint"))
-        form.addRow(tr("newmap.lbl_grossform"), self.large_shape)
+        self._add_row(form, tr("newmap.lbl_grossform"), self._pct_box(self.large_shape))
         # Gelernter Generator: Verlauf ueber die Karte -- Boden und Gelaende
         # wandern von einem Ende zum anderen. Learned: a gradient across the map.
         self.history_ = QComboBox()
@@ -178,7 +196,7 @@ class NewMapPanel(QWidget):
         for key in mapgen.HISTORIES:
             self.history_.addItem(tr(f"newmap.verlauf_{key.replace('-', '_')}"), key)
         self.history_.setToolTip(tr("newmap.verlauf_hint"))
-        form.addRow(tr("newmap.lbl_verlauf"), self.history_)
+        self._add_row(form, tr("newmap.lbl_verlauf"), self.history_)
         self.history_ends = []
         for end_part in ("anfang", "ende"):
             line = QHBoxLayout()
@@ -197,7 +215,7 @@ class NewMapPanel(QWidget):
             line.addWidget(QLabel(tr("newmap.verlauf_bergig")))
             box = QWidget()
             box.setLayout(line)
-            form.addRow(tr(f"newmap.lbl_verlauf_{end_part}"), box)
+            self._add_row(form, tr(f"newmap.lbl_verlauf_{end_part}"), box)
             self.history_ends.append((box, ground, terrain))
 
         # Gelernter Generator: Krater, Risse, Truemmer. Learned: decorations.
@@ -206,12 +224,12 @@ class NewMapPanel(QWidget):
             slider_ = QSlider(Qt.Horizontal)
             slider_.setRange(0, 100)
             slider_.setToolTip(tr(f"newmap.{key}_hint"))
-            form.addRow(tr(f"newmap.lbl_{key}"), slider_)
+            self._add_row(form, tr(f"newmap.lbl_{key}"), self._pct_box(slider_))
             self.deco[key] = slider_
         self.terrain_rest = QSlider(Qt.Horizontal)
         self.terrain_rest.setRange(0, 100)
         self.terrain_rest.setToolTip(tr("newmap.gelaende_ruhe_hint"))
-        form.addRow(tr("newmap.lbl_gelaende_ruhe"), self.terrain_rest)
+        self._add_row(form, tr("newmap.lbl_gelaende_ruhe"), self._pct_box(self.terrain_rest))
 
         # Gelernter Generator: dunkle Lavakerne in den Felsgebieten.
         # Learned generator: dark lava cores in the rock areas.
@@ -219,12 +237,15 @@ class NewMapPanel(QWidget):
         self.lava_rock.setRange(0, 100)
         self.lava_rock.setValue(50)
         self.lava_rock.setToolTip(tr("newmap.lavafels_hint"))
-        form.addRow(tr("newmap.lbl_lavafels"), self.lava_rock)
+        self._add_row(form, tr("newmap.lbl_lavafels"), self._pct_box(self.lava_rock))
 
+        # --- Formen / shapes ---
+        form = self._group(groups, "formen")
         self.symmetry = QComboBox()
         for mode in mapgen.SYMMETRIES:
             self.symmetry.addItem(tr(f"newmap.sym_{mode}"), mode)
-        form.addRow(tr("newmap.lbl_symmetry"), self.symmetry)
+        self.symmetry.setToolTip(tr("newmap.symmetry_hint"))
+        self._add_row(form, tr("newmap.lbl_symmetry"), self.symmetry)
 
         # Klippen: Hochflaechen mit Kantenstempeln. Nur Erde/Sand haben
         # passende Stempel, deshalb entstehen Plateaus bevorzugt dort.
@@ -233,7 +254,7 @@ class NewMapPanel(QWidget):
         self.cliffs = QSlider(Qt.Horizontal)
         self.cliffs.setRange(0, 40)
         self.cliffs.setToolTip(tr("newmap.cliffs_hint"))
-        form.addRow(tr("newmap.lbl_cliffs"), self.cliffs)
+        self._add_row(form, tr("newmap.lbl_cliffs"), self._pct_box(self.cliffs))
 
         # Berge und Bauland: Flaechenanteil der Bergketten, wie eng die Stufen
         # stehen, und wie viele Schluchten (kein Bauplatz), Taeler und
@@ -243,33 +264,27 @@ class NewMapPanel(QWidget):
         # (building).
         self.mountains = QSlider(Qt.Horizontal)
         self.mountains.setRange(0, 40)
-        self.mountains_value = QLabel("0 %")
-        self.mountains_value.setMinimumWidth(42)
-        mountains_row = QHBoxLayout()
-        mountains_row.setContentsMargins(0, 0, 0, 0)
-        mountains_row.addWidget(self.mountains, 1)
-        mountains_row.addWidget(self.mountains_value)
-        mountains_box = QWidget()
-        mountains_box.setLayout(mountains_row)
-        mountains_box.setToolTip(tr("newmap.berge_hint"))
-        form.addRow(tr("newmap.lbl_berge"), mountains_box)
+        self.mountains.setToolTip(tr("newmap.berge_hint"))
+        mountains_box, self.mountains_value = self._value_box(self.mountains, None)
+        self.mountains_value.setText("0 %")
+        self._add_row(form, tr("newmap.lbl_berge"), mountains_box)
         self.mountain_density = QSlider(Qt.Horizontal)
         self.mountain_density.setRange(0, 100)
         self.mountain_density.setValue(80)
         self.mountain_density.setToolTip(tr("newmap.berg_dichte_hint"))
-        form.addRow(tr("newmap.lbl_berg_dichte"), self.mountain_density)
+        self._add_row(form, tr("newmap.lbl_berg_dichte"), self._pct_box(self.mountain_density))
         self.zones: dict[str, QSpinBox] = {}
         for key, preset in (("schluchten", 1), ("taeler", 1), ("hochebenen", 0)):
             field_ = QSpinBox()
             field_.setRange(0, 6)
             field_.setValue(preset)
             field_.setToolTip(tr(f"newmap.{key}_hint"))
-            form.addRow(tr(f"newmap.lbl_{key}"), field_)
+            self._add_row(form, tr(f"newmap.lbl_{key}"), field_)
             self.zones[key] = field_
         self.mountain_rocks = QCheckBox(tr("newmap.berg_felsen"))
         self.mountain_rocks.setChecked(True)
         self.mountain_rocks.setToolTip(tr("newmap.berg_felsen_hint"))
-        form.addRow("", self.mountain_rocks)
+        self._add_row(form, "", self.mountain_rocks)
 
         # Streugut: Steine, Risse und Krater im passenden Biom. Die Mitte des
         # Reglers entspricht der Dichte der Originalkarten (rund 3 %).
@@ -278,47 +293,8 @@ class NewMapPanel(QWidget):
         self.details = QSlider(Qt.Horizontal)
         self.details.setRange(0, 100)
         self.details.setValue(50)
-        form.addRow(tr("newmap.lbl_details"), self.details)
-
-        self.spawns = QSpinBox()
-        self.spawns.setRange(0, 8)
-        self.spawns.setValue(2)
-        form.addRow(tr("newmap.lbl_spawns"), self.spawns)
-        # Anordnung der Startpunkte (OP2MappingLib spawn_layout): verteilt (weg vom Rand,
-        # gleiche Umgebung), Ring um die Mitte, wie bisher.
-        # Spawn layout: spread (away from the edge, equal surroundings), ring, classic.
-        self.spawn_layout = QComboBox()
-        for key, value_ in (("verteilt", 0), ("ring", 1), ("klassisch", 2)):
-            self.spawn_layout.addItem(tr(f"newmap.spawn_layout_{key}"), value_)
-        self.spawn_layout.setToolTip(tr("newmap.spawn_layout_hint"))
-        form.addRow(tr("newmap.lbl_spawn_layout"), self.spawn_layout)
-
-        self.volcanoes = QSpinBox()
-        self.volcanoes.setRange(0, 4)
-        form.addRow(tr("newmap.lbl_volcanoes"), self.volcanoes)
-        # Gelernter Generator: Vulkane je Groesse. Learned: volcanoes per size.
-        volcano_row = QHBoxLayout()
-        volcano_row.setContentsMargins(0, 0, 0, 0)
-        self.volcano_sizes = []
-        for key in ("klein", "mittel", "gross"):
-            field_ = QSpinBox()
-            field_.setRange(0, 6)
-            field_.setPrefix(tr(f"newmap.vulkan_{key}") + " ")
-            field_.setToolTip(tr("newmap.vulkan_hint"))
-            volcano_row.addWidget(field_, 1)
-            self.volcano_sizes.append(field_)
-        self._volcano_box = QWidget()
-        self._volcano_box.setLayout(volcano_row)
-        form.addRow(tr("newmap.lbl_volcanoes"), self._volcano_box)
-        # Lavazone um die Vulkane als Lavafelder der Mission (editor#50):
-        # Standard aus, Lavafelder setzt man sonst selbst. Nur Missionsdaten,
-        # das Kartenbild bleibt gleich -- deshalb ohne Neuberechnung.
-        # Lava zone around volcanoes as the mission's lava fields: off by
-        # default. Mission data only, so no recomputation.
-        self.volcano_lava = QCheckBox(tr("newmap.vulkan_lavazone"))
-        self.volcano_lava.setChecked(False)
-        self.volcano_lava.setToolTip(tr("newmap.vulkan_lavazone_hint"))
-        form.addRow("", self.volcano_lava)
+        self.details.setToolTip(tr("newmap.details_hint"))
+        self._add_row(form, tr("newmap.lbl_details"), self._pct_box(self.details))
 
         # Gelaendemerkmale: der Gegenpol zum Seed. Statt alles zu wuerfeln
         # beschreibt man grob, was vorkommen soll -- ein Tal, ein Berg -- und
@@ -328,33 +304,58 @@ class NewMapPanel(QWidget):
         # mountain -- and the randomness works around it.
         self.features = FeatureList(self)
         self.features.changed.connect(self._schedule)
-        form.addRow(tr("newmap.lbl_features"), self.features)
+        self._add_row(form, tr("newmap.lbl_features"), self.features)
 
-        scroll.setWidget(inner)
-        root.addWidget(scroll, 1)
+        # --- Spieler / players ---
+        form = self._group(groups, "spieler")
+        self.spawns = QSpinBox()
+        self.spawns.setRange(0, 8)
+        self.spawns.setValue(2)
+        self.spawns.setToolTip(tr("newmap.spawns_hint"))
+        self._add_row(form, tr("newmap.lbl_spawns"), self.spawns)
+        # Anordnung der Startpunkte (OP2MappingLib spawn_layout): verteilt (weg vom Rand,
+        # gleiche Umgebung), Ring um die Mitte, wie bisher.
+        # Spawn layout: spread (away from the edge, equal surroundings), ring, classic.
+        self.spawn_layout = QComboBox()
+        for key, value_ in (("verteilt", 0), ("ring", 1), ("klassisch", 2)):
+            self.spawn_layout.addItem(tr(f"newmap.spawn_layout_{key}"), value_)
+        self.spawn_layout.setToolTip(tr("newmap.spawn_layout_hint"))
+        self._add_row(form, tr("newmap.lbl_spawn_layout"), self.spawn_layout)
 
-        # Gelernter Generator: Sofortvorschau, Fortschritt, gute Stufe.
-        # Learned generator: instant preview, progress, good quality.
-        self.net_box = QWidget()
-        net = QVBoxLayout(self.net_box)
-        net.setContentsMargins(0, 0, 0, 0)
-        self.net_image = QLabel()
-        self.net_image.setAlignment(Qt.AlignCenter)
-        net.addWidget(self.net_image)
-        self.net_bar = QProgressBar()
-        self.net_bar.setRange(0, 100)
-        net.addWidget(self.net_bar)
-        net_row = QHBoxLayout()
-        self.net_good = QPushButton(tr("newmap.netz_gut"))
-        self.net_good.setToolTip(tr("newmap.netz_gut_hint"))
-        self.net_good.clicked.connect(lambda: self._net_start("gut"))
-        net_row.addWidget(self.net_good, 1)
-        self.net_stop = QPushButton(tr("newmap.netz_stop"))
-        self.net_stop.clicked.connect(self._net_cancel)
-        net_row.addWidget(self.net_stop)
-        net.addLayout(net_row)
-        thread_row = QHBoxLayout()
-        thread_row.addWidget(QLabel(tr("newmap.lbl_netz_threads")))
+        # --- Vulkane & Ressourcen / volcanoes & resources ---
+        # Platz fuer die Ressourcen-Regler aus editor#51.
+        # Room for the resource sliders of editor#51.
+        form = self._group(groups, "vulkane")
+        self.volcanoes = QSpinBox()
+        self.volcanoes.setRange(0, 4)
+        self.volcanoes.setToolTip(tr("newmap.volcanoes_hint"))
+        self._add_row(form, tr("newmap.lbl_volcanoes"), self.volcanoes)
+        # Gelernter Generator: Vulkane je Groesse. Learned: volcanoes per size.
+        volcano_row = QHBoxLayout()
+        volcano_row.setContentsMargins(0, 0, 0, 0)
+        self.volcano_sizes = []
+        for key in ("klein", "mittel", "gross"):
+            field_ = QSpinBox()
+            field_.setRange(0, 6)
+            field_.setToolTip(tr("newmap.vulkan_hint"))
+            volcano_row.addWidget(QLabel(tr(f"newmap.vulkan_{key}")))
+            volcano_row.addWidget(field_, 1)
+            self.volcano_sizes.append(field_)
+        self._volcano_box = QWidget()
+        self._volcano_box.setLayout(volcano_row)
+        self._add_row(form, tr("newmap.lbl_volcanoes"), self._volcano_box)
+        # Lavazone um die Vulkane als Lavafelder der Mission (editor#50):
+        # Standard aus, Lavafelder setzt man sonst selbst. Nur Missionsdaten,
+        # das Kartenbild bleibt gleich -- deshalb ohne Neuberechnung.
+        # Lava zone around volcanoes as the mission's lava fields: off by
+        # default. Mission data only, so no recomputation.
+        self.volcano_lava = QCheckBox(tr("newmap.vulkan_lavazone"))
+        self.volcano_lava.setChecked(False)
+        self.volcano_lava.setToolTip(tr("newmap.vulkan_lavazone_hint"))
+        self._add_row(form, "", self.volcano_lava)
+
+        # --- Rechnen (nur gelernter Generator) / computation (learned only) ---
+        form = self._group(groups, "rechnen")
         self.net_threads = QSpinBox()
         self.net_threads.setRange(0, max(os.cpu_count() or 4, maplib.threads_preset()))
         self.net_threads.setSpecialValueText(
@@ -362,13 +363,9 @@ class NewMapPanel(QWidget):
         self.net_threads.setToolTip(tr("newmap.netz_threads_hint"))
         self.net_threads.setValue(appconfig.net_threads())
         self.net_threads.valueChanged.connect(appconfig.set_net_threads)
-        thread_row.addWidget(self.net_threads, 1)
-        net.addLayout(thread_row)
-        # Rechnen auf automatisch / CPU / GPU (editor#41, OML "device"); darunter,
-        # womit die letzte Rechnung lief (GPU-Name oder CPU).
-        # Compute on automatic / CPU / GPU; below it, what the last computation used.
-        device_row = QHBoxLayout()
-        device_row.addWidget(QLabel(tr("newmap.lbl_rechnen_auf")))
+        self._add_row(form, tr("newmap.lbl_netz_threads"), self.net_threads)
+        # Rechnen auf automatisch / CPU / GPU (editor#41, OML "device").
+        # Compute on automatic / CPU / GPU.
         self.net_device = QComboBox()
         for key, value_ in (("newmap.rechnen_auto", 0), ("newmap.rechnen_cpu", 1),
                             ("newmap.rechnen_gpu", 2)):
@@ -377,12 +374,71 @@ class NewMapPanel(QWidget):
         self.net_device.setCurrentIndex(max(0, self.net_device.findData(appconfig.compute_device())))
         self.net_device.currentIndexChanged.connect(
             lambda _i: appconfig.set_compute_device(self.net_device.currentData()))
-        device_row.addWidget(self.net_device, 1)
-        net.addLayout(device_row)
+        self._add_row(form, tr("newmap.lbl_rechnen_auf"), self.net_device)
+
+        groups.addStretch(1)
+        scroll.setWidget(inner)
+        root.addWidget(scroll, 1)
+
+        # --- unten fest / fixed at the bottom ---
+        bottom = QWidget()
+        bottom.setObjectName("newmap_bottom")
+        bottom_lay = QVBoxLayout(bottom)
+        bottom_lay.setContentsMargins(0, 0, 0, 0)
+        bottom_lay.setSpacing(3)
+
+        # Gelernter Generator: Sofortvorschau, Fortschritt, gute Stufe.
+        # Learned generator: instant preview, progress, good quality.
+        self.net_box = QWidget()
+        self.net_box.setObjectName("newmap_net_box")
+        net = QVBoxLayout(self.net_box)
+        net.setContentsMargins(0, 0, 0, 0)
+        net.setSpacing(3)
+        self.net_image = QLabel()
+        self.net_image.setObjectName("newmap_preview")
+        self.net_image.setAlignment(Qt.AlignCenter)
+        self.net_image.setToolTip(tr("newmap.preview_hint"))
+        net.addWidget(self.net_image)
+        net_row = QHBoxLayout()
+        self.net_bar = QProgressBar()
+        self.net_bar.setObjectName("newmap_progress")
+        self.net_bar.setRange(0, 100)
+        net_row.addWidget(self.net_bar, 1)
+        self.net_good = QPushButton(tr("newmap.netz_gut"))
+        self.net_good.setObjectName("newmap_good")
+        self.net_good.setToolTip(tr("newmap.netz_gut_hint"))
+        self.net_good.clicked.connect(lambda: self._net_start("gut"))
+        net_row.addWidget(self.net_good)
+        self.net_stop = QPushButton(tr("newmap.netz_stop"))
+        self.net_stop.setObjectName("newmap_stop")
+        self.net_stop.clicked.connect(self._net_cancel)
+        net_row.addWidget(self.net_stop)
+        net.addLayout(net_row)
+        bottom_lay.addWidget(self.net_box)
+
+        self.stats = QLabel("")
+        self.stats.setObjectName("newmap_stats")
+        self.stats.setWordWrap(True)
+        self.stats.setProperty("secondary", "true")
+        bottom_lay.addWidget(self.stats)
+
+        # Rechendetails (Gerechnet auf, Hash, Zeiten, Kopieren) in einer
+        # aufklappbaren Zeile; zugeklappt stehen sie im Tooltip (editor#45, #52).
+        # Computation details in a collapsible row; collapsed they are in the tooltip.
+        self.info_toggle = QPushButton()
+        self.info_toggle.setObjectName("newmap_info_toggle")
+        self.info_toggle.setCheckable(True)
+        apply_role(self.info_toggle, "group")
+        self.info_box = QWidget()
+        self.info_box.setObjectName("newmap_info_box")
+        info_lay = QVBoxLayout(self.info_box)
+        info_lay.setContentsMargins(12, 0, 0, 0)
+        info_lay.setSpacing(2)
         self.net_device_used = QLabel("")
         self.net_device_used.setWordWrap(True)
         self.net_device_used.setProperty("secondary", "true")
-        net.addWidget(self.net_device_used)
+        self.net_device_used.setToolTip(tr("newmap.rechnen_auf_hint"))
+        info_lay.addWidget(self.net_device_used)
         # Hash der fertigen Karte und Zeiten (editor#45): markierbar, Knopf kopiert.
         # Map hash and timings: selectable text, the button copies it.
         info_row = QHBoxLayout()
@@ -393,34 +449,42 @@ class NewMapPanel(QWidget):
         self.net_info.setToolTip(tr("newmap.info_hint"))
         info_row.addWidget(self.net_info, 1)
         self.net_info_copy = QPushButton(tr("newmap.info_kopieren"))
+        self.net_info_copy.setObjectName("newmap_info_copy")
         self.net_info_copy.setToolTip(tr("newmap.info_kopieren_hint"))
         self.net_info_copy.setEnabled(False)
         self.net_info_copy.clicked.connect(self._copy_info)
         info_row.addWidget(self.net_info_copy)
-        net.addLayout(info_row)
-        self.net_box.setVisible(False)
-        root.addWidget(self.net_box)
+        info_lay.addLayout(info_row)
+        open_ = appconfig.newmap_open_groups(DEFAULT_OPEN)
+        self.info_toggle.setChecked("info" in open_)
+        self.info_box.setVisible("info" in open_)
+        self.info_toggle.toggled.connect(self._on_info_toggle)
+        bottom_lay.addWidget(self.info_toggle)
+        bottom_lay.addWidget(self.info_box)
+        self._update_info_toggle()
 
-        self.stats = QLabel("")
-        self.stats.setWordWrap(True)
-        self.stats.setProperty("secondary", "true")
-        root.addWidget(self.stats)
-
-        hint = QLabel(tr("newmap.panel_hint"))
-        hint.setWordWrap(True)
-        hint.setProperty("secondary", "true")
-        root.addWidget(hint)
-
+        # Die Erklaerung steht im Tooltip der Knoepfe statt als Text im Panel.
+        # The explanation sits in the buttons' tooltip instead of panel text.
         buttons = QHBoxLayout()
         self.keep_btn = QPushButton(tr("newmap.btn_keep"))
+        self.keep_btn.setObjectName("newmap_keep")
+        self.keep_btn.setToolTip(tr("newmap.keep_hint"))
         self.keep_btn.clicked.connect(self.keep)
         apply_role(self.keep_btn, "primary")
         buttons.addWidget(self.keep_btn)
         self.cancel_btn = QPushButton(tr("newmap.btn_discard"))
+        self.cancel_btn.setObjectName("newmap_discard")
+        self.cancel_btn.setToolTip(tr("newmap.discard_hint"))
         self.cancel_btn.clicked.connect(self.discard)
         apply_role(self.cancel_btn, "danger")
         buttons.addWidget(self.cancel_btn)
-        root.addLayout(buttons)
+        bottom_lay.addLayout(buttons)
+        root.addWidget(bottom)
+        self._preview_pix: QPixmap | None = None
+        self._align_labels()
+        # Erst nach dem Aufbau die Prozentanzeigen fuellen.
+        # Fill the percentage labels once everything exists.
+        self._on_min_biome_label()
 
         # Neu erzeugen erst kurz nach der letzten Aenderung -- die Karte wird
         # ja komplett neu aufgebaut.
@@ -460,6 +524,140 @@ class NewMapPanel(QWidget):
         self.volcano_lava.toggled.connect(self._on_volcano_lava)
         for slider in self.mix_sliders.values():
             slider.valueChanged.connect(self._on_mix_changed)
+
+    # ------------------------------------------------------------------
+    # Aufbau-Helfer (editor#52). Layout helpers.
+
+    def _add_row(self, form: QFormLayout, label: str, field: QWidget) -> None:
+        """Zeile anlegen und merken, in welchem Formular sie steht.
+        Add a row and remember which form holds it."""
+        form.addRow(label, field)
+        self._rows[field] = form
+
+    def _row_field(self, widget: QWidget) -> QWidget:
+        """Feld der Formularzeile zu einem Regler (der Regler steckt oft mit
+        seiner Prozentanzeige in einem Kasten). Row field for a control."""
+        return self._row_box.get(widget, widget)
+
+    def _set_row(self, widget: QWidget, on: bool) -> None:
+        field = self._row_field(widget)
+        self._rows[field].setRowVisible(field, on)
+
+    def _row_visible(self, widget: QWidget) -> bool:
+        """Ob die Zeile des Felds eingeblendet ist (unabhaengig davon, ob ihre
+        Gruppe gerade zugeklappt ist). Whether the field's row is shown."""
+        field = self._row_field(widget)
+        return self._rows[field].isRowVisible(field)
+
+    def _value_box(self, slider: QSlider, fmt):
+        """Regler mit Wertanzeige rechts daneben. ``fmt`` None: die Anzeige
+        setzt ein eigener Handler. Slider with a value label on its right."""
+        value = QLabel("")
+        value.setMinimumWidth(42)
+        value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(slider, 1)
+        row.addWidget(value)
+        box = QWidget()
+        box.setLayout(row)
+        box.setToolTip(slider.toolTip())
+        self._row_box[slider] = box
+        if fmt is not None:
+            slider.valueChanged.connect(lambda v, l=value: l.setText(fmt(v)))
+            value.setText(fmt(slider.value()))
+        return box, value
+
+    def _pct_box(self, slider: QSlider) -> QWidget:
+        """Regler mit einheitlicher Prozentanzeige. Slider with a % label."""
+        return self._value_box(slider, lambda v: f"{v} %")[0]
+
+    def _group(self, parent: QVBoxLayout, key: str) -> QFormLayout:
+        """Einklappbare Gruppe mit Kopfzeile; offen/zu steht in der config.ini.
+        Collapsible group with a header; open/closed is kept in config.ini."""
+        head = QPushButton()
+        head.setObjectName(f"newmap_gruppe_{key}")
+        head.setCheckable(True)
+        head.setToolTip(tr(f"newmap.gruppe_{key}_hint"))
+        apply_role(head, "group")
+        body = QWidget()
+        body.setObjectName(f"newmap_gruppe_{key}_inhalt")
+        form = QFormLayout(body)
+        form.setContentsMargins(8, 0, 0, 4)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        open_ = key in appconfig.newmap_open_groups(DEFAULT_OPEN)
+        head.setChecked(open_)
+        body.setVisible(open_)
+        head.toggled.connect(lambda on, k=key: self._on_group_toggle(k, on))
+        parent.addWidget(head)
+        parent.addWidget(body)
+        self._groups[key] = (head, body)
+        self._group_text(key)
+        return form
+
+    def _align_labels(self) -> None:
+        """Beschriftungsspalte aller Gruppen gleich breit. Same label width."""
+        labels = []
+        for field, form in self._rows.items():
+            label = form.labelForField(field)
+            if isinstance(label, QLabel) and label.text():
+                labels.append(label)
+        width = max((l.sizeHint().width() for l in labels), default=0)
+        for label in labels:
+            label.setMinimumWidth(width)
+
+    def _scale_preview(self) -> None:
+        """Vorschau an die Panelhoehe anpassen: bei kleinem Fenster kleiner,
+        damit die Regler Platz behalten. Preview shrinks in small windows."""
+        if self._preview_pix is None:
+            return
+        height = max(50, min(150, (self.height() - 450) // 2))
+        self.net_image.setPixmap(self._preview_pix.scaled(
+            max(120, self.width() - 24), height, Qt.KeepAspectRatio, Qt.FastTransformation))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._scale_preview()
+
+    def _group_text(self, key: str) -> None:
+        head, _body = self._groups[key]
+        arrow = "▾" if head.isChecked() else "▸"
+        # "&" waere sonst ein Tastenkuerzel. "&" would otherwise be a mnemonic.
+        head.setText(f"{arrow}  " + tr(f"newmap.gruppe_{key}").replace("&", "&&"))
+
+    def _on_group_toggle(self, key: str, on: bool) -> None:
+        head, body = self._groups[key]
+        body.setVisible(on)
+        self._group_text(key)
+        self._save_open()
+
+    def _on_info_toggle(self, on: bool) -> None:
+        self.info_box.setVisible(on)
+        self._update_info_toggle()
+        self._save_open()
+
+    def _save_open(self) -> None:
+        open_ = {k for k, (head, _b) in self._groups.items() if head.isChecked()}
+        if self.info_toggle.isChecked():
+            open_.add("info")
+        appconfig.set_newmap_open_groups(open_)
+
+    def set_group_open(self, key: str, on: bool) -> None:
+        """Gruppe auf- oder zuklappen (auch "info"). Open or close a group."""
+        head = self.info_toggle if key == "info" else self._groups[key][0]
+        head.setChecked(on)
+
+    def group_open(self, key: str) -> bool:
+        head = self.info_toggle if key == "info" else self._groups[key][0]
+        return head.isChecked()
+
+    def _update_info_toggle(self) -> None:
+        """Kopf der Rechendetails; zugeklappt zeigt der Tooltip den Inhalt.
+        Header of the computation details; collapsed, the tooltip shows them."""
+        arrow = "▾" if self.info_toggle.isChecked() else "▸"
+        self.info_toggle.setText(f"{arrow}  {tr('newmap.gruppe_info')}")
+        lines = [t for t in (self.net_device_used.text(), self.net_info.text()) if t]
+        self.info_toggle.setToolTip("\n".join(lines) or tr("newmap.gruppe_info_hint"))
 
     # ------------------------------------------------------------------
     def start(self):
@@ -545,20 +743,26 @@ class NewMapPanel(QWidget):
         # What the learned generator cannot do disappears and vice versa.
         net = self._is_net()
         for field_ in (self.roughness, self._min_box, self._sno_box):
-            self._form.setRowVisible(field_, not net)
-        self._form.setRowVisible(self.features, not net)
-        self._form.setRowVisible(self.volcanoes, not net)
-        self._form.setRowVisible(self._volcano_box, net)
+            self._set_row(field_, not net)
+        self._set_row(self.features, not net)
+        self._set_row(self.volcanoes, not net)
+        self._set_row(self._volcano_box, net)
         for slider_ in self.deco.values():
-            self._form.setRowVisible(slider_, net)
-        self._form.setRowVisible(self.history_, net)
+            self._set_row(slider_, net)
+        self._set_row(self.history_, net)
         self._history_show()
-        self._form.setRowVisible(self.mountain_rocks, net)
-        self._form.setRowVisible(self._rest_box, net)
-        self._form.setRowVisible(self.large_shape, net)
-        self._form.setRowVisible(self.terrain_rest, net)
-        self._form.setRowVisible(self.lava_rock, net)
+        self._set_row(self.mountain_rocks, net)
+        self._set_row(self._rest_box, net)
+        self._set_row(self.large_shape, net)
+        self._set_row(self.terrain_rest, net)
+        self._set_row(self.lava_rock, net)
         self.net_box.setVisible(net)
+        # Rechnen und Rechendetails gibt es nur beim gelernten Generator.
+        # Computation settings and details exist only for the learned generator.
+        self._groups["rechnen"][0].setVisible(net)
+        self._groups["rechnen"][1].setVisible(net and self._groups["rechnen"][0].isChecked())
+        self.info_toggle.setVisible(net)
+        self.info_box.setVisible(net and self.info_toggle.isChecked())
         self.zones["hochebenen"].setValue(int(tpl.get("hochebenen", 0)))
         self._update_mix_labels()
         self._schedule()
@@ -575,13 +779,16 @@ class NewMapPanel(QWidget):
         self.stats.setText(self._summary(gen))
 
     def _on_min_biome(self):
-        self.min_biome_value.setText(f"{self.min_biome.value() / 10:.1f} %")
+        self._on_min_biome_label()
         self._schedule()
+
+    def _on_min_biome_label(self):
+        self.min_biome_value.setText(f"{self.min_biome.value() / 10:.1f} %")
 
     def _history_show(self):
         on_ = self._is_net() and bool(self.history_.currentData())
         for box, _b, _g in self.history_ends:
-            self._form.setRowVisible(box, on_)
+            self._set_row(box, on_)
 
     def _on_history(self):
         self._history_show()
@@ -710,6 +917,7 @@ class NewMapPanel(QWidget):
             # Die alte Vorschau gehoert zu einer anderen Karte.
             # The old preview belongs to another map.
             self.net_image.clear()
+            self._preview_pix = None
             self._window.coarse_map_path()
         worker = NetWorker(params, level_, sk, self.net_threads.value(),
                            int(self.net_device.currentData()))
@@ -751,8 +959,8 @@ class NewMapPanel(QWidget):
         h, w = img_.shape[:2]
         pix = QPixmap.fromImage(QImage(img_.data, w, h, w * 3,
                                        QImage.Format_RGB888).copy())
-        self.net_image.setPixmap(pix.scaled(
-            max(120, self.width() - 24), 150, Qt.KeepAspectRatio, Qt.FastTransformation))
+        self._preview_pix = pix
+        self._scale_preview()
         self.net_bar.setRange(0, 100)
         p = worker.params
         if self._shown != p:
@@ -795,6 +1003,7 @@ class NewMapPanel(QWidget):
         self.stats.setText(self._summary(gen))
         if worker.device_used:
             self.net_device_used.setText(tr("newmap.rechnen_benutzt", was=worker.device_used))
+            self._update_info_toggle()
         total = prot.completion() if prot is not None else None
         self._show_info(worker.map_hash, worker.sketch_seconds, total)
 
@@ -818,6 +1027,7 @@ class NewMapPanel(QWidget):
             parts.append(tr("newmap.info_gesamt", s=self._seconds(total_s)))
         self.net_info.setText(" · ".join(parts))
         self.net_info_copy.setEnabled(bool(parts))
+        self._update_info_toggle()
 
     def _copy_info(self):
         """Hash, Zeiten und Rechenort in die Zwischenablage. Copy to the clipboard."""
