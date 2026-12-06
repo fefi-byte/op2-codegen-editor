@@ -11,6 +11,10 @@
 #  - Windows-Python 3.11 + PySide6/numpy/Pillow/PyInstaller im eigenen
 #    Wine-Prefix (~/ci-cache-editor/wine, .forgejo/wine-umgebung.sh)
 #  - ZIP + SHA256SUMS, Starttest der EXE unter Wine (Xvfb)
+#  - config.lokal.ini (.forgejo/config.lokal.ini, Einstellungen des Nutzers)
+#    neben der EXE: daraus legt der Editor beim ersten Start die config.ini an;
+#    eine vorhandene config.ini bleibt (editor#53). Nur hier, nicht im
+#    GitHub-Release (persoenliche Pfade).
 # Ausloeser / triggers:
 #  - Push auf main -> Vorab-Release "lokal-main" (wird jedes Mal ersetzt)
 #  - Tag v*        -> Release mit dem Tag
@@ -137,9 +141,15 @@ jobs:
 
       # Wie Compress-Archive bei GitHub: Inhalt von dist/OP2MissionBuilder an
       # der Wurzel der ZIP. / Like Compress-Archive: folder contents at the root.
+      # Vorlage config.lokal.ini dazu, aber keine config.ini: beim Entpacken
+      # ueber einen alten Ordner bleibt die config.ini des Nutzers (editor#53).
+      # Template config.lokal.ini added, but no config.ini: unpacking over an
+      # old folder keeps the user's config.ini.
       - name: Zip und Pruefsummen
         run: |
           cp op2ki-version.txt dist/OP2MissionBuilder/op2ki-version.txt
+          cp .forgejo/config.lokal.ini dist/OP2MissionBuilder/config.lokal.ini
+          test ! -e dist/OP2MissionBuilder/config.ini
           python3 -I - "$ZIP" dist/OP2MissionBuilder <<'EOF'
           import sys, zipfile, pathlib
           ziel, ordner = sys.argv[1], pathlib.Path(sys.argv[2])
@@ -153,25 +163,44 @@ jobs:
           cat dist/SHA256SUMS.txt
           ls -l dist
 
-      # Starttest an der entpackten ZIP; config.ini mit Spielordner, sonst
-      # kaeme statt des Hauptfensters die Ordnerwahl.
-      # Smoke test on the unpacked ZIP; config.ini with the game folder,
-      # otherwise the folder chooser shows up instead of the main window.
+      # Starttest an der entpackten ZIP, zweimal (editor#53):
+      #  1. ohne config.ini: der Editor legt sie aus config.lokal.ini an; deren
+      #     Spielordner (GOG-Pfad des Nutzers) gibt es unter Wine nicht, also
+      #     kommt die Ordnerwahl -- danach muss config.ini = Vorlage sein.
+      #  2. mit vorhandener config.ini (Spielordner im CT): Hauptfenster, und
+      #     die config.ini wird nicht durch die Vorlage ersetzt.
+      # Smoke test on the unpacked ZIP, twice: without config.ini (created from
+      # config.lokal.ini, folder chooser since the GOG path does not exist under
+      # Wine) and with an existing config.ini (main window, not replaced).
       - name: EXE-Starttest unter Wine
         run: |
           probe="$PWD/exe-probe"
+          rm -rf "$probe"
           mkdir -p "$probe"
           python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$ZIP" "$probe"
-          if [ -d "$HOME/Outpost 2" ]; then
-            printf '[paths]\ngame_path = Z:%s\n' "$(echo "$HOME/Outpost 2" | tr / '\\')" > "$probe/config.ini"
-          else
-            export MUSTER="Choose the Outpost 2 folder"
-          fi
           # ZIP muss genau die op2ki.dll aus dem op2-ki-Schritt enthalten
           # ZIP must carry exactly the op2ki.dll from the op2-ki step
           cmp "$probe/_internal/op2-ki/fertig/op2ki.dll" op2-ki/fertig/op2ki.dll
           cmp "$probe/op2ki-version.txt" op2ki-version.txt
-          bash .forgejo/wine-exe-test.sh "$probe/OP2MissionBuilder.exe" "$PWD/exe-start.xwd"
+          # Vorlage ja, config.ini nein / template yes, config.ini no
+          cmp "$probe/config.lokal.ini" .forgejo/config.lokal.ini
+          test ! -e "$probe/config.ini"
+          MUSTER="Choose the Outpost 2 folder" \
+            bash .forgejo/wine-exe-test.sh "$probe/OP2MissionBuilder.exe" "$PWD/exe-start-vorlage.xwd"
+          cmp "$probe/config.ini" .forgejo/config.lokal.ini
+          echo "config.ini beim ersten Start aus config.lokal.ini angelegt"
+          if [ -d "$HOME/Outpost 2" ]; then
+            printf '[paths]\ngame_path = Z:%s\n' "$(echo "$HOME/Outpost 2" | tr / '\\')" > "$probe/config.ini"
+            cp "$probe/config.ini" eigene-config.ini
+            bash .forgejo/wine-exe-test.sh "$probe/OP2MissionBuilder.exe" "$PWD/exe-start.xwd"
+            # Der Editor darf Schluessel ergaenzen, aber nicht die Vorlage einsetzen.
+            # The editor may add keys but must not put the template in place.
+            grep -qF "$(sed -n 2p eigene-config.ini)" "$probe/config.ini"
+            if grep -q "GOG Galaxy" "$probe/config.ini"; then
+              echo "config.ini durch die Vorlage ersetzt / replaced by the template" >&2; exit 1
+            fi
+            echo "vorhandene config.ini nicht ersetzt"
+          fi
 
       - name: ZIP als Artefakt
         uses: actions/upload-artifact@v3
@@ -197,7 +226,9 @@ jobs:
           ### Installation (Windows)
           1. ZIP entpacken
           2. \`OP2MissionBuilder.exe\` starten
-          3. In der erzeugten \`config.ini\` den \`game_path\` auf dein Outpost 2 Verzeichnis setzen
+          3. Beim ersten Start entsteht \`config.ini\` aus der mitgelieferten \`config.lokal.ini\`
+             (lokale Vorgaben: GOG-Spielordner, Visual Studio 18); eine vorhandene \`config.ini\`
+             bleibt unveraendert. Bei anderem Spielordner \`game_path\` anpassen.
 
           ### Voraussetzungen
           - Windows 10/11 (64-bit)

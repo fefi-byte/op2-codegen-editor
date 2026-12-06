@@ -23,6 +23,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
   config.ini `[ressourcen]` and in the project. Checked in the original game
   (OP2TestHarness): every site of a 128 x 128 test map took its mine, Magma
   Well or Geothermal Plant, and the yields per difficulty were as set.
+- **Local builds: config.ini template** (editor#53): the local Forgejo
+  build (`windows-exe`, e.g. `lokal-main`) ships `config.lokal.ini` next to
+  the EXE (from `.forgejo/config.lokal.ini`: the maintainer's settings, game
+  folder in GOG Galaxy, Visual Studio 18, `[ui]` defaults). If there is no
+  `config.ini` at start, the editor copies the template to `config.ini`; an
+  existing `config.ini` is never replaced (the ZIP itself carries none, so
+  unpacking over an old folder keeps it). Keys the template lacks (e.g.
+  `rechnen_auf`) keep their normal defaults. GitHub releases are unchanged
+  (no personal paths). The Forgejo start test now runs the EXE without
+  `config.ini` (created from the template) and with an existing one.
 - **Map view: tile coordinate rulers** (editor#46): rulers along the top (x)
   and left (y) edge of the map show the editor tile coordinates of the
   visible area (0-based, as in the status bar, actions and start locations)
