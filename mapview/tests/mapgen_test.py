@@ -290,8 +290,13 @@ def check_slider():
 
     v = maplib.generate_map(_par(width=128, height=128, volcanoes=2))
     check("Vulkane gesetzt", len(v.volcanoes) >= 1, str(v.volcanoes))
-    check("Vulkane mit lavaPossible-Zone", v.lava_zones and all(v.lava_zones),
-          f"{[len(z) for z in v.lava_zones]}")
+    # Die Bibliothek liefert die Zone weiter; ob sie als Lavafelder in die
+    # Mission geht, entscheidet der Editor (Schalter, Standard aus, editor#50).
+    # The library still returns the zone; the editor decides (off by default).
+    check("Vulkane liefern eine Lavazone (nur fuer den Schalter)",
+          v.lava_zones and all(v.lava_zones), f"{[len(z) for z in v.lava_zones]}")
+    check("Lavazone als Missionsdaten standardmaessig aus",
+          mapgen.MapGenParams().volcano_lava_fields is False)
 
     mountains = maplib.generate_map(_par(width=128, height=128, mountains=0.15, plateaus=2))
     check("Berge: Zonenbericht der Bibliothek", mountains.zones.get("berge", 0) >= 1,

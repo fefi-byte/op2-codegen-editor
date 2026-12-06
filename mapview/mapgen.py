@@ -114,7 +114,7 @@ class MapGenParams:
     spawn_layout: int = 0            # 0 verteilt, 1 Ring, 2 wie bisher (OP2MappingLib spawn_layout)
     cliffs: float = 0.0              # Flaechenanteil Hochflaechen (0 = keine)
     ramps: int = 2                   # Auffahrten je Karte (Luecken im Kantenring)
-    volcanoes: int = 0               # Vulkane (jeder mit lavaPossible-Zone)
+    volcanoes: int = 0               # Vulkane (Lavazone: volcano_lava_fields)
     # Gelernter Generator: Vulkane je Groesse (klein, mittel, gross).
     # Learned generator: volcanoes per size (small, medium, large).
     volcano_list: tuple = (0, 0, 0)
@@ -129,6 +129,11 @@ class MapGenParams:
     history_ground: tuple = ("", "")
     history_terrain: tuple = (0.5, 0.5)
     lava_zone_tiles: int = 300       # Groesse der lavaPossible-Zone je Vulkan
+    # Die Zone als Lavafelder der Mission uebernehmen? Standard aus (editor#50):
+    # Lavafelder setzt der Nutzer selbst. Nur Missionsdaten, das Kartenbild
+    # bleibt gleich. Take the zone over as the mission's lava fields? Off by
+    # default (editor#50); the map image is the same either way.
+    volcano_lava_fields: bool = False
     smooth: int = 2                  # Glaettungsdurchgaenge gegen Kleinstflecken
     # Wie weit Bewuchs von Fels, Sand und Schnee wegbleibt. Gemessen ueber
     # acht Seeds ist 1 der beste Wert: kein Seed faellt unter die

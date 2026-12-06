@@ -310,6 +310,15 @@ class NewMapPanel(QWidget):
         self._volcano_box = QWidget()
         self._volcano_box.setLayout(volcano_row)
         form.addRow(tr("newmap.lbl_volcanoes"), self._volcano_box)
+        # Lavazone um die Vulkane als Lavafelder der Mission (editor#50):
+        # Standard aus, Lavafelder setzt man sonst selbst. Nur Missionsdaten,
+        # das Kartenbild bleibt gleich -- deshalb ohne Neuberechnung.
+        # Lava zone around volcanoes as the mission's lava fields: off by
+        # default. Mission data only, so no recomputation.
+        self.volcano_lava = QCheckBox(tr("newmap.vulkan_lavazone"))
+        self.volcano_lava.setChecked(False)
+        self.volcano_lava.setToolTip(tr("newmap.vulkan_lavazone_hint"))
+        form.addRow("", self.volcano_lava)
 
         # Gelaendemerkmale: der Gegenpol zum Seed. Statt alles zu wuerfeln
         # beschreibt man grob, was vorkommen soll -- ein Tal, ein Berg -- und
@@ -448,6 +457,7 @@ class NewMapPanel(QWidget):
             terrain.valueChanged.connect(self._schedule)
         for field_ in self.volcano_sizes:
             field_.valueChanged.connect(self._schedule)
+        self.volcano_lava.toggled.connect(self._on_volcano_lava)
         for slider in self.mix_sliders.values():
             slider.valueChanged.connect(self._on_mix_changed)
 
@@ -553,6 +563,17 @@ class NewMapPanel(QWidget):
         self._update_mix_labels()
         self._schedule()
 
+    def _on_volcano_lava(self):
+        """Lavafelder der gezeigten Karte an den Schalter anpassen, ohne neu zu
+        rechnen (nur Missionsdaten). Apply the switch to the shown map."""
+        gen = self._result
+        if gen is None or self._worker is not None:
+            return
+        win = self._window
+        win._collect_lava_fields(gen, self.volcano_lava.isChecked())
+        win._draw_lava_fields()
+        self.stats.setText(self._summary(gen))
+
     def _on_min_biome(self):
         self.min_biome_value.setText(f"{self.min_biome.value() / 10:.1f} %")
         self._schedule()
@@ -627,6 +648,7 @@ class NewMapPanel(QWidget):
             valleys=self.zones["taeler"].value(),
             plateaus=self.zones["hochebenen"].value(),
             mountain_rocks=self.mountain_rocks.isChecked(),
+            volcano_lava_fields=self.volcano_lava.isChecked(),
             landscape=bool(tpl.get("landschaft", False)),
         )
 
@@ -854,8 +876,11 @@ class NewMapPanel(QWidget):
                                 h=z["unerreichbar"],
                                 s=z["schluchten"] - z["durchfahrbar"]))
         if gen.volcanoes:
-            parts.append(tr("newmap.stat_volcanoes", n=len(gen.volcanoes),
-                            t=sum(len(z) for z in gen.lava_zones)))
+            if self.volcano_lava.isChecked():
+                parts.append(tr("newmap.stat_volcanoes", n=len(gen.volcanoes),
+                                t=len(getattr(self._window, "lava_fields", []))))
+            else:
+                parts.append(tr("newmap.stat_volcanoes_ohne_lava", n=len(gen.volcanoes)))
         if gen.spawns:
             parts.append(tr("newmap.stat_spawns", n=len(gen.spawns),
                             ok=tr("newmap.connected_yes") if gen.connected

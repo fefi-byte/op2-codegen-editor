@@ -102,6 +102,16 @@ and the project follows [Semantic Versioning](https://semver.org/).
   as the mission's own map (the original stays untouched).
 
 ### Changed
+- **New map: no preset lava zone around volcanoes** (editor#50): generating
+  a map (classic and learned) no longer takes the zone around each volcano
+  (about 300 tiles, `lavaPossible`) over as the mission's lava fields. The
+  volcanoes stay on the map; set lava fields yourself via Edit > "Edit lava
+  fields…" (the lava brush stays). The New map panel has a new switch "Lava
+  zone around volcanoes" (off by default) that brings the old behaviour back;
+  toggling it changes only the mission data of the shown map, without
+  recomputing. Map image and hash are unchanged, existing projects keep their
+  saved lava fields. The panel summary says "N volcanoes (no lava fields)"
+  while the switch is off.
 - **New map: fewer short, broken north cliffs** (editor#49, OML oml#23):
   OP2MappingLib (fork, branch lokal) moves to 842908e. The learned
   generator's sketch no longer leaves level north edges as short thin cliff

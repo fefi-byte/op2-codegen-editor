@@ -158,7 +158,7 @@ class _NewMapMixin:
         }
         self.spawn_points = [list(p) for p in generated.spawns]
         self.volcano_points = [list(p) for p in generated.volcanoes]
-        self._collect_lava_fields(generated)
+        self._collect_lava_fields(generated, getattr(params, "volcano_lava_fields", False))
         self._rebuild_scene_from_map(fit=view is None)
         if view is not None:
             self.view.setTransform(view[0])
@@ -169,8 +169,11 @@ class _NewMapMixin:
             "newmap.status_created", seed=params.seed,
             w=params.width, h=params.height, n=len(generated.spawns)))
 
-    def _collect_lava_fields(self, generated):
-        """Lavafelder aus den erzeugten Zonen uebernehmen.
+    def _collect_lava_fields(self, generated, take: bool = False):
+        """Lavafelder aus den erzeugten Zonen uebernehmen -- nur mit `take`
+        (Schalter 'Lava-Zone um Vulkane anlegen', Standard aus, editor#50).
+        Sonst bekommt die neue Karte keine Lavafelder; der Nutzer setzt sie
+        selbst (Menue 'Lavafelder bearbeiten...'). Die Vulkane bleiben.
 
         Bewusst OHNE Trigger: die Karte legt nur fest, WO Lava fliessen kann
         (SetLavaPossible im InitProc). WANN ein Vulkan ausbricht, entscheidet
@@ -178,10 +181,11 @@ class _NewMapMixin:
 
         Take the lava fields from the generated zones -- deliberately WITHOUT
         a trigger: the map only defines WHERE lava can flow; WHEN a volcano
-        erupts is up to the mission's own triggers.
+        erupts is up to the mission's own triggers. Only with `take` (off by
+        default, editor#50); otherwise the new map gets no lava fields.
         """
         tiles: set[tuple[int, int]] = set()
-        for zone in generated.lava_zones:
+        for zone in (generated.lava_zones if take else []):
             tiles.update((int(x), int(y)) for x, y in zone)
         self.lava_fields = [list(t) for t in sorted(tiles)]
 

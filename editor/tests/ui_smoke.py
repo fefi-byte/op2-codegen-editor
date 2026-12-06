@@ -1410,6 +1410,29 @@ def check_new_map(win, app) -> None:
     panel2.template.setCurrentIndex(panel2.template.findData("plains"))
     panel2.size_combo.setCurrentIndex(0)
     panel2.volcanoes.setValue(1)
+    # editor#50: ohne Schalter keine Lavazone um den Vulkan, der Vulkan bleibt.
+    # Without the switch no lava zone around the volcano; the volcano stays.
+    check("Lava-Zone um Vulkane: Standard aus", not panel2.volcano_lava.isChecked())
+    check("Schalter Lava-Zone sichtbar",
+          panel2._form.isRowVisible(panel2.volcano_lava))
+    panel2._regenerate()
+    pump(app, 30)
+    check("Vulkan ohne Schalter gesetzt", len(win.volcano_points) == 1,
+          str(len(win.volcano_points)))
+    check("ohne Schalter keine Lavafelder", len(win.lava_fields) == 0,
+          f"{len(win.lava_fields)} Kacheln")
+    hash_before = win.terrain_map_bytes()
+    panel2.volcano_lava.setChecked(True)
+    pump(app, 10)
+    check("Schalter an: Lavafelder sofort da", len(win.lava_fields) > 100,
+          f"{len(win.lava_fields)} Kacheln")
+    check("Schalter aendert das Kartenbild nicht", hash_before is not None and win.terrain_map_bytes() == hash_before)
+    panel2.volcano_lava.setChecked(False)
+    pump(app, 10)
+    check("Schalter aus: Lavafelder wieder weg", len(win.lava_fields) == 0,
+          f"{len(win.lava_fields)} Kacheln")
+    panel2.volcano_lava.setChecked(True)
+    pump(app, 10)
     panel2._regenerate()
     pump(app, 30)
     panel2.keep()
