@@ -546,6 +546,36 @@ def set_show_rulers(on: bool) -> None:
     _save(cp)
 
 
+def show_resource_icons() -> bool:
+    """Ressourcen mit eigenem Symbol je Art zeichnen ([ui] ressourcen_symbole,
+    editor#57). Vorgabe: an. Draw resources with one icon per kind. Default on."""
+    return _load().getboolean("ui", "ressourcen_symbole", fallback=True)
+
+
+def set_show_resource_icons(on: bool) -> None:
+    """Speichert den Schalter Ressourcen-Symbole. Saves the toggle."""
+    cp = _load()
+    if not cp.has_section("ui"):
+        cp.add_section("ui")
+    cp.set("ui", "ressourcen_symbole", "true" if on else "false")
+    _save(cp)
+
+
+def show_resource_legend() -> bool:
+    """Legende der Ressourcen-Symbole zeigen ([ui] ressourcen_legende).
+    Vorgabe: aus. Show the resource legend. Default off."""
+    return _load().getboolean("ui", "ressourcen_legende", fallback=False)
+
+
+def set_show_resource_legend(on: bool) -> None:
+    """Speichert den Schalter Ressourcen-Legende. Saves the toggle."""
+    cp = _load()
+    if not cp.has_section("ui"):
+        cp.add_section("ui")
+    cp.set("ui", "ressourcen_legende", "true" if on else "false")
+    _save(cp)
+
+
 def ruler_spacing() -> int:
     """Beschriftungsabstand der Lineale in Kacheln ([ui] lineal_abstand).
 

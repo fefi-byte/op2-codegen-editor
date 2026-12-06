@@ -4,6 +4,7 @@ from .common import *
 from .mapview import MapView
 from .placed_object import PlacedObject
 from .dialogs.object_edit import ObjectEditDialog
+from . import resource_marks
 
 
 class _PlacementMixin:
@@ -620,7 +621,26 @@ class _PlacementMixin:
         mark.setZValue(1090)
         mark.setData(0, "marke")
         self.scene.addItem(mark)
-        obj.items = [rect, label, mark] + ([sprite] if sprite is not None else [])
+        res_kind = resource_marks.kind_of(obj) if getattr(self, "_resource_icons", True) else None
+        if res_kind is not None:
+            # Ressource (editor#57): eigenes Symbol je Art, farbige Unterlegung,
+            # Ertrag als Balken, Tooltip; Rahmen nur fein, Name im Tooltip.
+            # Resource: own icon per kind, coloured underlay, yield bars, tooltip.
+            extra, res_mark = resource_marks.scene_items(obj, SCENE_TILE)
+            self.scene.removeItem(mark)
+            mark = res_mark
+            self.scene.addItem(mark)
+            for it in extra:
+                self.scene.addItem(it)
+            rect.setPen(Qt.NoPen)
+            rect.setBrush(Qt.NoBrush)
+            rect.setToolTip(mark.toolTip())
+            label.setData(1, "ohne")
+            label.setVisible(False)
+            sprite = None
+            obj.items = [rect, label, mark] + extra
+        else:
+            obj.items = [rect, label, mark] + ([sprite] if sprite is not None else [])
         if obj.kind == "structure":
             leveled = self._level_item(obj.map_id, obj.tile_x, obj.tile_y, fw, fh)
             if leveled is not None:
@@ -654,6 +674,25 @@ class _PlacementMixin:
                     item.setVisible(on_ and visible and item.data(1) != "ohne")
                 elif item.data(0) == "marke":
                     item.setVisible(on_ and not visible)
+
+    def _toggle_resource_icons(self, on: bool):
+        """Ansicht > Ressourcen-Symbole (editor#57): alle Ressourcen neu
+        zeichnen. View > resource icons: redraw all resources."""
+        self._resource_icons = bool(on)
+        appconfig.set_show_resource_icons(bool(on))
+        for obj in self.objects:
+            if obj.kind == "beacon":
+                self._redraw_object(obj)
+        self._update_label_zoom()
+
+    def _toggle_resource_legend(self, on: bool):
+        """Ansicht > Ressourcen-Legende (editor#57). View > resource legend."""
+        appconfig.set_show_resource_legend(bool(on))
+        if on and self.view.bottom_right is None:
+            self.view.bottom_right = resource_marks.ResourceLegend(self.view)
+        if self.view.bottom_right is not None:
+            self.view.bottom_right.setVisible(bool(on))
+        self.view.corners_place()
 
     def clear_objects_ask(self):
         """Alle Objekte und Gruppen loeschen -- erst nach Rueckfrage."""

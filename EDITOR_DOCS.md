@@ -40,7 +40,7 @@ The validation list, the overview and the history are docks that can be shown fr
 
 - **File** — New map · Open / Save / Save as map · Open / Save / Save as project · DLL output location · Quit
 - **Edit** — Undo (Ctrl+Z) · Redo (Ctrl+Y) · Action designer · Edit lava fields · Delete all objects and groups
-- **View** — docks · tile grid · rulers (tile coordinates) · ruler labels · trigger zones · group areas · zoom 1:1 (Ctrl+0) · fit map (Ctrl+F)
+- **View** — docks · tile grid · rulers (tile coordinates) · ruler labels · trigger zones · group areas · resource icons · resource legend · zoom 1:1 (Ctrl+0) · fit map (Ctrl+F)
 - **Language** — Automatic (system) · Deutsch · English (applies on next launch)
 - **Mission** — Settings · Players · Victory & Defeat · Tech tree (switches to Tech Tree mode)
 
@@ -66,6 +66,7 @@ The validation list, the overview and the history are docks that can be shown fr
 - **Player colours** — six distinct colours (blue / red / green / yellow / purple / cyan)
 - **Beacons** in orange, walls / tubes in grey
 - Optional 1 px tile grid (View menu)
+- **Resources at a glance** (editor#57): mining beacons, rare ore beacons, magma vents and fumaroles each have their own icon in the colours of the OML previews – ore nugget yellow, rare ore crystal magenta, ore of random type grey with "?", vent cone orange, fumarole cyan with steam – plus a coloured underlay of the site and the yield as 1–3 small bars at the bottom right (arrows = yield by difficulty). The tooltip names kind, yield and "placed automatically" or "placed by hand". Applies to auto-placed and hand-placed objects. Zoomed far out a constant-size icon (20 px) replaces the scaling one. *View → Resource icons* switches back to the old yellow squares, *View → Show resource legend* shows a small legend at the bottom right (`config.ini` `[ui] ressourcen_symbole`, `ressourcen_legende`). Display only – mission and map stay the same.
 - **Rulers** on top (x) and left (y) with the tile coordinates of the visible area, 0-based like the status bar, actions and start locations; the tile under the mouse is marked yellow on both rulers. Toggle via *View → Rulers*, label spacing via *View → Ruler labels* (automatic per zoom or every 4/8/16/32/64/128 tiles; if labels would overlap at a zoom level the spacing doubles). In config.ini: `[ui] show_rulers = true`, `lineal_abstand = auto` (or a tile count). World maps (width ≥ 512) run from 0 to width−1 in the editor, without wrap. The rulers change neither the map image nor the saved map.
 
 ---

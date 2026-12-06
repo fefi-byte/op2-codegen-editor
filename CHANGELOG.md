@@ -8,6 +8,19 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Map view: resource kind at a glance** (editor#57): mining beacons, rare
+  ore beacons, magma vents and fumaroles each get their own small icon in the
+  colours of the OML previews (ore nugget yellow, rare ore crystal magenta,
+  ore of random type grey with "?", vent cone orange, fumarole cyan with
+  steam), a soft coloured underlay over the site and the ore yield as 1-3
+  small bars (arrows = yield by difficulty). Tooltip with kind, yield and
+  "placed automatically" / "placed by hand". Applies to auto-placed and
+  hand-placed objects. The icon is 1.5 tiles in the scene; zoomed far out a
+  constant 20 px icon replaces it, so it stays readable at every zoom; light
+  halo plus dark rim for light and dark ground. View menu: *Resource icons*
+  (on by default, off = old yellow squares) and *Show resource legend* (small
+  legend at the bottom right), kept in config.ini `[ui] ressourcen_symbole`,
+  `ressourcen_legende`. Display only: mission and map are unchanged.
 - **New map: resources** (editor#51, OML oml#25): the group *Volcanoes &
   resources* places mining beacons (common and rare ore), magma vents and
   fumaroles after generating, as ordinary objects (movable, deletable, undo).

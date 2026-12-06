@@ -109,6 +109,20 @@ class _MenuMixin:
         self.planned_objects_action.setChecked(True)
         self.planned_objects_action.toggled.connect(self._toggle_planned_actions)
         view_menu.addAction(self.planned_objects_action)
+        # Ressourcen-Symbole und Legende (editor#57). Resource icons, legend.
+        self.resource_icons_action = QAction(tr("window.show_resource_icons"), self)
+        self.resource_icons_action.setObjectName("menu_ressourcen_symbole")
+        self.resource_icons_action.setCheckable(True)
+        self.resource_icons_action.setChecked(self._resource_icons)
+        self.resource_icons_action.toggled.connect(self._toggle_resource_icons)
+        view_menu.addAction(self.resource_icons_action)
+        self.resource_legend_action = QAction(tr("window.show_resource_legend"), self)
+        self.resource_legend_action.setObjectName("menu_ressourcen_legende")
+        self.resource_legend_action.setCheckable(True)
+        self.resource_legend_action.toggled.connect(self._toggle_resource_legend)
+        view_menu.addAction(self.resource_legend_action)
+        if appconfig.show_resource_legend():
+            self.resource_legend_action.setChecked(True)
         view_menu.addSeparator()
         # Zoom-Voreinstellungen; das Mausrad zoomt weiterhin frei.
         # Zoom presets; the mouse wheel still free-zooms.

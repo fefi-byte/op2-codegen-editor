@@ -73,6 +73,7 @@ class MapView(QGraphicsView):
         # Schwebendes Widget unten links (Ebenenleiste). Floating widget.
         self.bottom_links = None
         self.top_ = None            # Zeitleiste / timeline
+        self.bottom_right = None    # Ressourcen-Legende (editor#57) / legend
         # Kachelgitter standardmaessig aus (via set_grid umschaltbar).
         # Tile grid off by default (toggled via set_grid).
         self.show_grid = False
@@ -241,6 +242,12 @@ class MapView(QGraphicsView):
             w.adjustSize()
             vp = self.viewport().geometry()
             w.move(vp.left() + 10, vp.bottom() - w.height() - 10)
+            w.raise_()
+        w = self.bottom_right
+        if w is not None and not w.isHidden():
+            w.adjustSize()
+            vp = self.viewport().geometry()
+            w.move(vp.right() - w.width() - 10, vp.bottom() - w.height() - 10)
             w.raise_()
 
     def resizeEvent(self, event):

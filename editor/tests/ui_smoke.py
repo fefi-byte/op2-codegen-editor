@@ -1620,6 +1620,116 @@ def check_new_map_resources(win, app) -> None:
     win._clear_undo()
 
 
+def check_resource_marks(win, app) -> None:
+    """Ressourcen auf der Karte erkennbar (editor#57): eigenes Symbol je Art,
+    farbige Unterlegung, Ertrag, Tooltip, zoomfeste Marke, Ansicht-Schalter
+    und Legende. Nur Anzeige -- Objekte/Mission bleiben gleich."""
+    import appconfig
+    from PySide6.QtGui import QAction
+    from PySide6.QtWidgets import QGraphicsItem, QGraphicsPixmapItem
+    from app import resource_marks as rm
+    from app.i18n import tr
+    from app.placed_object import PlacedObject
+    from codegen import generate_levelmain
+    if win.map is None:
+        check("Ressourcen-Symbole: Karte geladen", False)
+        return
+    specs = [("mapMiningBeacon", {"ore_type": 0, "yield_bars": 0, "auto": True}, rm.ERZ, 3),
+             ("mapMiningBeacon", {"ore_type": 1, "yield_bars": 2}, rm.SELTEN, 1),
+             ("mapMiningBeacon", {"ore_type": -1, "yield_bars": -1}, rm.ERZ_ZUFALL, None),
+             ("mapMagmaVent", {"auto": True}, rm.SCHLOT, None),
+             ("mapFumarole", {}, rm.FUMAROLE, None)]
+    objs = []
+    for i, (mid, params, _k, _b) in enumerate(specs):
+        o = PlacedObject("beacon", 6 + 4 * i, 6, mid, (1, 1), mid[3:], 0, dict(params),
+                         win._new_object_uid())
+        win._restore_object_silent(o)
+        objs.append(o)
+    pump(app, 5)
+    check("Ressourcen-Symbole: Art je Objekt",
+          [rm.kind_of(o) for o in objs] == [s[2] for s in specs],
+          str([rm.kind_of(o) for o in objs]))
+    check("Ressourcen-Symbole: Ertrag in Balken",
+          [rm.bars_of(o) for o in objs] == [s[3] for s in specs],
+          str([rm.bars_of(o) for o in objs]))
+    images = [rm.icon_pixmap(k, 40).toImage() for k in rm.KINDS]
+    check("Ressourcen-Symbole: fuenf verschiedene Symbole",
+          all(images[i] != images[j] for i in range(5) for j in range(i + 1, 5)))
+    def parts(o, tag):
+        return [it for it in o.items if it.data(0) == tag]
+    check("Ressourcen-Symbole: Symbol und Unterlegung je Objekt",
+          all(parts(o, "ress_symbol") and parts(o, "ress_unterlage") for o in objs))
+    marks = [parts(o, "marke") for o in objs]
+    check("Ressourcen-Symbole: Marke ist zoomfestes Symbol",
+          all(m and isinstance(m[0], QGraphicsPixmapItem)
+              and m[0].flags() & QGraphicsItem.ItemIgnoresTransformations for m in marks))
+    colors = {rm.COLORS[k].name() for k in rm.KINDS}
+    check("Ressourcen-Symbole: Farben verschieden", len(colors) == 5, str(colors))
+    tips = [parts(o, "ress_symbol")[0].toolTip() for o in objs]
+    check("Ressourcen-Symbole: Tooltip Art", all(tr(f"ressourcen.art_{s[2]}") in tip
+                                                 for s, tip in zip(specs, tips)), str(tips))
+    check("Ressourcen-Symbole: Tooltip automatisch/von Hand",
+          tr("ressourcen.auto") in tips[0] and tr("ressourcen.hand") in tips[1]
+          and tr("ressourcen.auto") in tips[3])
+    check("Ressourcen-Symbole: Tooltip Ertrag",
+          tr("ressourcen.ertrag_balken", n=3) in tips[0]
+          and tr("ressourcen.ertrag_zufall") in tips[2]
+          and tr("ressourcen.ertrag", ertrag="").strip() not in tips[3], str(tips))
+    objs[0].params["yield_by_difficulty"] = True
+    win._redraw_object(objs[0])
+    check("Ressourcen-Symbole: Tooltip nach Schwierigkeit",
+          tr("ressourcen.ertrag_schwierigkeit", ertrag=tr("ressourcen.ertrag_balken", n=3))
+          in parts(objs[0], "ress_symbol")[0].toolTip())
+    # Zoom: weit draussen die Marke, 1:1 das Symbol. Zoom: mark far out, icon at 1:1.
+    win.view.zoom_fit()
+    pump(app, 5)
+    far = win.view.tile_screen_px()
+    check("Ressourcen-Symbole: herausgezoomt Marke sichtbar",
+          all(m[0].isVisible() for m in marks), f"Kachel={far:.1f}px")
+    win.view.zoom_default()
+    pump(app, 5)
+    check("Ressourcen-Symbole: 1:1 Symbol statt Marke",
+          all(parts(o, "ress_symbol")[0].isVisible() and not parts(o, "marke")[0].isVisible()
+              for o in objs))
+    # Nur Anzeige: Mission unveraendert. Display only: same mission code.
+    cpp = generate_levelmain(win.build_mission())
+    # Ansicht-Schalter Symbole. View toggle.
+    act = win.findChild(QAction, "menu_ressourcen_symbole")
+    if check("Ressourcen-Symbole: Menuepunkt Ansicht", act is not None and act.isCheckable()):
+        act.setChecked(False)
+        pump(app, 5)
+        check("Ressourcen-Symbole: aus = alte Darstellung",
+              not any(parts(o, "ress_symbol") for o in objs)
+              and appconfig.show_resource_icons() is False)
+        check("Ressourcen-Symbole: Mission gleich ohne Symbole",
+              generate_levelmain(win.build_mission()) == cpp)
+        act.setChecked(True)
+        pump(app, 5)
+        check("Ressourcen-Symbole: wieder an",
+              all(parts(o, "ress_symbol") for o in objs) and appconfig.show_resource_icons())
+    leg = win.findChild(QAction, "menu_ressourcen_legende")
+    if check("Ressourcen-Legende: Menuepunkt Ansicht", leg is not None and leg.isCheckable()):
+        was = leg.isChecked()
+        leg.setChecked(True)
+        pump(app, 10)
+        box = win.view.bottom_right
+        vp = win.view.viewport().geometry()
+        check("Ressourcen-Legende: sichtbar unten rechts",
+              box is not None and box.isVisible() and box.geometry().right() <= vp.right()
+              and box.geometry().right() > vp.center().x()
+              and box.geometry().bottom() <= vp.bottom(),
+              f"{box.geometry() if box else None} in {vp}")
+        check("Ressourcen-Legende: Wert in config.ini", appconfig.show_resource_legend())
+        leg.setChecked(False)
+        pump(app, 5)
+        check("Ressourcen-Legende: aus", not box.isVisible()
+              and not appconfig.show_resource_legend())
+        leg.setChecked(was)
+    for o in objs:
+        win._delete_object_silent(o)
+    pump(app, 5)
+
+
 def check_new_map_layout(win, app) -> None:
     """Panel Neue Karte aufgeraeumt (editor#52): oben fest Groesse/Vorlage/Seed,
     einklappbare Gruppen mit gemerktem Zustand, unten fest Vorschau und Knoepfe,
@@ -2660,6 +2770,7 @@ def run_checks(win, app) -> None:
     check_new_map(win, app)
     check_new_map_layout(win, app)
     check_new_map_resources(win, app)
+    check_resource_marks(win, app)
     check_new_map_templates(win, app)
     check_coarse_map(win, app)
     check_terrain_save(win, app)

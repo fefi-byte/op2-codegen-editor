@@ -87,6 +87,8 @@ class EditorWindow(
         self._move = None
         self._last_click = (None, 0.0)
         self._objects_visible = True
+        # Ressourcen-Symbole auf der Karte (editor#57). Resource icons.
+        self._resource_icons = appconfig.show_resource_icons()
         self._overlay_type = None
         self.timeline_bar = None
 
