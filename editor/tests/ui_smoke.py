@@ -2328,6 +2328,72 @@ def check_languages() -> None:
     check("Sprachdateien deckungsgleich (nur en)", not only_en, str(only_en[:8]))
 
 
+def check_config_template() -> None:
+    """Vorlage config.lokal.ini des lokalen Baus (editor#53): ohne config.ini
+    wird sie beim Start als config.ini uebernommen, eine vorhandene config.ini
+    bleibt unangetastet, fehlende Schluessel behalten ihre Vorgaben. Laeuft in
+    einem Temp-Ordner (CONFIG_PATH/TEMPLATE_PATH umgebogen), die config.ini
+    des Tests bleibt unberuehrt.
+
+    Template config.lokal.ini of the local build (editor#53): without
+    config.ini it becomes config.ini at start, an existing config.ini stays
+    untouched, missing keys keep their defaults. Runs in a temp folder."""
+    import tempfile
+    import appconfig
+    template = EDITOR_DIR.parent / ".forgejo" / "config.lokal.ini"
+    check("Vorlage .forgejo/config.lokal.ini vorhanden", template.is_file(), str(template))
+    if not template.is_file():
+        return
+    old_config, old_template = appconfig.CONFIG_PATH, appconfig.TEMPLATE_PATH
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            config, tpl = d / "config.ini", d / "config.lokal.ini"
+            appconfig.CONFIG_PATH, appconfig.TEMPLATE_PATH = config, tpl
+            tpl.write_bytes(template.read_bytes())
+
+            # 1) keine config.ini: Vorlage gilt schon vor dem Anlegen (schreibgeschuetzt)
+            check("Vorlage ohne config.ini gelesen (game_path)",
+                  appconfig.game_path() == Path(r"C:\Program Files (x86)\GOG Galaxy\Games\Outpost 2"),
+                  str(appconfig.game_path()))
+            # 2) erster Start: config.ini = Kopie der Vorlage
+            appconfig.ensure_default_file()
+            check("Erster Start: config.ini aus der Vorlage",
+                  config.is_file() and config.read_bytes() == template.read_bytes())
+            check("Vorlage: msvs_path",
+                  str(appconfig.msvs_path()) == r"C:\Program Files\Microsoft Visual Studio\18\Community",
+                  str(appconfig.msvs_path()))
+            check("Vorlage: [ui] Werte",
+                  appconfig.language() == "auto" and appconfig.show_grid() is False
+                  and appconfig.show_rulers() is True and appconfig.ruler_spacing() == 0
+                  and appconfig.dll_name() == "cEditorMission.dll"
+                  and appconfig.platform_toolset() == "" and appconfig.windows_sdk() == "")
+            check("Vorlage: fehlende Schluessel behalten Vorgaben (rechnen_auf, netz_threads)",
+                  appconfig.compute_device() == 0 and appconfig.net_threads() == 0
+                  and appconfig.last_mission() == "")
+            # 3) vorhandene config.ini wird nie ersetzt, Speichern geht in sie
+            appconfig.set_show_grid(True)
+            own = config.read_bytes()
+            appconfig.ensure_default_file()
+            check("Vorhandene config.ini bleibt (zweiter Start)",
+                  config.read_bytes() == own and appconfig.show_grid() is True)
+            config.write_text("[paths]\ngame_path = D:\\Eigenes\\OP2\n", encoding="utf-8")
+            appconfig.ensure_default_file()
+            check("Eigene config.ini ohne Vorlagen-Schluessel bleibt",
+                  appconfig.game_path() == Path(r"D:\Eigenes\OP2")
+                  and appconfig.show_rulers() is True and "msvs_path" not in config.read_text(),
+                  config.read_text())
+            # 4) ohne Vorlage (GitHub-ZIP, Dev-Checkout): alte Standard-config.ini
+            config.unlink()
+            tpl.unlink()
+            appconfig.ensure_default_file()
+            text = config.read_text() if config.is_file() else ""
+            check("Ohne Vorlage: Standard-config.ini wie bisher",
+                  "[ui]" in text and "show_rulers = true" in text and "GOG" not in text, text)
+    finally:
+        appconfig.CONFIG_PATH, appconfig.TEMPLATE_PATH = old_config, old_template
+
+
 # --- Ablauf / driver --------------------------------------------------------
 
 def run_checks(win, app) -> None:
@@ -2357,6 +2423,7 @@ def run_checks(win, app) -> None:
     check_techtree(win, app)
     check_map_menu(win, app)
     check_languages()
+    check_config_template()
 
 
 def main() -> int:
