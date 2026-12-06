@@ -69,6 +69,17 @@ def base_dir() -> Path:
 
 CONFIG_PATH = base_dir() / "config.ini"
 
+# Vorgabe fuer die erste config.ini (editor#53): der lokale Forgejo-Bau legt
+# config.lokal.ini neben die EXE (die Einstellungen des Nutzers). Fehlt beim
+# Start eine config.ini, wird sie daraus kopiert -- eine vorhandene config.ini
+# wird nie ueberschrieben, die ZIP enthaelt selbst keine. Schluessel, die die
+# Vorlage nicht nennt, behalten ihre normalen Vorgaben (fallback im Code).
+# Template for the first config.ini (editor#53): the local Forgejo build puts
+# config.lokal.ini next to the EXE. If config.ini is missing at start it is
+# copied from there; an existing config.ini is never overwritten. Keys the
+# template lacks keep their normal defaults.
+TEMPLATE_PATH = base_dir() / "config.lokal.ini"
+
 
 def op2sdk_dir() -> Path:
     """Wurzelordner des OP2MissionSDK (Outpost2DLL + OP2Helper + HFL), fuer
@@ -113,7 +124,9 @@ def _load() -> configparser.ConfigParser:
     # interpolation=None: Pfade mit '%' werden nicht als Platzhalter missdeutet.
     # interpolation=None: paths containing '%' are not misread as placeholders.
     cp = configparser.ConfigParser(interpolation=None)
-    cp.read(CONFIG_PATH, encoding="utf-8")
+    # Ohne config.ini (z.B. schreibgeschuetzter Ordner) gilt die Vorlage.
+    # Without config.ini (e.g. read-only folder) the template applies.
+    cp.read(CONFIG_PATH if CONFIG_PATH.exists() else TEMPLATE_PATH, encoding="utf-8")
     return cp
 
 
@@ -655,11 +668,22 @@ def set_output(out_dir: str, name: str) -> None:
 
 
 def ensure_default_file() -> None:
-    """Legt eine config.ini mit Standardwerten an, falls noch keine existiert.
+    """Legt eine config.ini an, falls noch keine existiert: als Kopie von
+    config.lokal.ini (Vorlage des lokalen Baus), sonst mit Standardwerten.
 
-    Creates a config.ini with default values if none exists yet.
+    Creates a config.ini if none exists yet: as a copy of config.lokal.ini
+    (template of the local build), otherwise with default values.
     """
     if CONFIG_PATH.exists():
+        return
+    if TEMPLATE_PATH.is_file():
+        # Vorlage des lokalen Baus (editor#53) unveraendert uebernehmen.
+        # Take over the local build's template unchanged.
+        import shutil
+        try:
+            shutil.copyfile(TEMPLATE_PATH, CONFIG_PATH)
+        except OSError:
+            pass  # schreibgeschuetzt: _load liest dann die Vorlage / read-only: _load reads the template
         return
     cp = configparser.ConfigParser(interpolation=None)
     paths: dict[str, str] = {"game_path": DEFAULT_GAME_PATH}
