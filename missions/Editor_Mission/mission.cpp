@@ -809,6 +809,8 @@ extern "C" int __stdcall DllMain(void* inst, unsigned long reason, void*) {
         g_briefing_hinst = inst;
         op2::crash::installHandler();
         op2::log::setTickSource([] { return TethysGame::Tick(); });
+    } else if (reason == 0 /* DLL_PROCESS_DETACH */) {
+        op2::crash::uninstallHandler();   // vorigen Absturzfilter (OPU/Parfait) zuruecksetzen
     }
     return 1;
 }

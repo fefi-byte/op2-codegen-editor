@@ -162,3 +162,39 @@ def test_status_codes_texts():
         i18n._langs.clear()
         i18n._langs.update(before_langs)
         i18n._active = before_active
+
+
+# --- Missionsende (editor#66): Absturzfilter zuruecksetzen, op2-ki freigeben ---
+
+def _dllmain(cpp: str) -> str:
+    return cpp[cpp.index('extern "C" int __stdcall DllMain'):]
+
+
+def test_dllmain_restores_crash_filter_without_op2ki():
+    cpp = generate_levelmain(_mission(PlayerSpec(), PlayerSpec(is_human=False)))
+    d = _dllmain(cpp)
+    assert "op2::crash::installHandler();" in d
+    assert "DLL_PROCESS_DETACH" in d and "op2::crash::uninstallHandler();" in d
+    assert "op2kiEnde" not in cpp
+
+
+def test_dllmain_releases_op2ki_on_unload():
+    ai = PlayerSpec(is_human=False, op2ki=True)
+    cpp = generate_levelmain(_mission(PlayerSpec(), ai))
+    assert "static void op2kiEnde()" in cpp
+    assert 'GetProcAddress(m, "ki2_ende")' in cpp and "FreeLibrary(m);" in cpp
+    d = _dllmain(cpp)
+    # nur beim Entladen der Mission (FreeLibrary), nicht beim Prozessende; Filter danach zuruecksetzen
+    assert d.index("if (!reserved) op2kiEnde();") < d.index("op2::crash::uninstallHandler();")
+
+
+def test_crash_header_chains_and_copies_match():
+    root = Path(__file__).resolve().parents[1]
+    templates = root / "editor" / "app" / "templates"
+    tpl = (templates / "op2_crash.hpp").read_text(encoding="utf-8")
+    assert "g_vorher = vorher" in tpl and "inline void uninstallHandler()" in tpl
+    assert "return g_vorher ? g_vorher(exceptionPointers) : 0;" in tpl
+    assert "op2::crash::uninstallHandler();" in (templates / "mission.cpp.template").read_text(encoding="utf-8")
+    for d in ("Rebellen", "Editor_Mission", "Demo_Showcase"):
+        assert (root / "missions" / d / "op2_crash.hpp").read_text(encoding="utf-8") == tpl, d
+        assert "op2::crash::uninstallHandler();" in (root / "missions" / d / "mission.cpp").read_text(encoding="utf-8")

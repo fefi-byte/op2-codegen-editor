@@ -7,6 +7,11 @@
 //      running (the entry point just returns) instead of taking the whole process down.
 //   2) A process-wide unhandled-exception filter (SetUnhandledExceptionFilter) catches faults outside those
 //      guards - e.g. inside an engine-invoked trigger callback - and logs them as a last resort.
+//      The filter installed before ours (OPU / Parfait crash handler) is remembered: our filter logs the fault and
+//      then hands it on (EXCEPTION_CONTINUE_SEARCH), and uninstallHandler() restores it at DLL_PROCESS_DETACH, so the
+//      process-wide filter never points into an unloaded mission DLL (editor#66, op2-ki#55).
+//      Der vorige Filter (OPU/Parfait) bleibt erhalten: unser Filter schreibt den Absturz ins Log und reicht ihn
+//      weiter; uninstallHandler() stellt ihn beim Entladen wieder her.
 //
 // KERNEL32-only; no <windows.h> (keeps the DLL's import table lean). The
 // minimal EXCEPTION_RECORD/POINTERS layouts below match the x86 ABI so we can read the code + address without
@@ -44,18 +49,38 @@ inline long report(const char* where, ExceptionPointers* ep) {
   return 1;  // EXCEPTION_EXECUTE_HANDLER
 }
 
-/// Process-wide last-chance filter (catches faults outside the SEH guards, e.g. in trigger callbacks).
+/// Der Filter vor unserem (OPU/Parfait) -- bekommt jeden Absturz weiter. / The filter before ours (OPU/Parfait).
+typedef long (__stdcall *FilterFn)(void*);
+inline FilterFn g_vorher = nullptr;
+
+/// Process-wide last-chance filter (catches faults outside the SEH guards, e.g. in trigger callbacks): log the fault,
+/// then pass it on to the previous filter (OPU/Parfait). Without one: EXCEPTION_CONTINUE_SEARCH (0), the system's
+/// default handling.
 inline long __stdcall unhandledFilter(void* exceptionPointers) {
-  return report("unhandled exception", reinterpret_cast<ExceptionPointers*>(exceptionPointers));
+  report("unhandled exception", reinterpret_cast<ExceptionPointers*>(exceptionPointers));
+  return g_vorher ? g_vorher(exceptionPointers) : 0;
 }
 
-/// Install the unhandled-exception filter. Call once at DLL attach.
-inline void installHandler() {
+inline FilterFn setFilter(FilterFn f) {
 #ifdef _WINDOWS_
-  SetUnhandledExceptionFilter(reinterpret_cast<LPTOP_LEVEL_EXCEPTION_FILTER>(&unhandledFilter));
+  return reinterpret_cast<FilterFn>(SetUnhandledExceptionFilter(reinterpret_cast<LPTOP_LEVEL_EXCEPTION_FILTER>(f)));
 #else
-  SetUnhandledExceptionFilter(reinterpret_cast<void*>(&unhandledFilter));
+  return reinterpret_cast<FilterFn>(SetUnhandledExceptionFilter(reinterpret_cast<void*>(f)));
 #endif
+}
+
+/// Install the unhandled-exception filter and remember the previous one. Call once at DLL attach.
+inline void installHandler() {
+  const FilterFn vorher = setFilter(&unhandledFilter);
+  if (vorher != &unhandledFilter) g_vorher = vorher;   // doppelt installiert: nicht auf uns selbst verketten
+}
+
+/// Restore the previous filter. Call at DLL_PROCESS_DETACH -- otherwise the process-wide filter would point into the
+/// unloaded mission DLL. Hat inzwischen jemand anderes einen Filter gesetzt, bleibt dessen Filter stehen.
+inline void uninstallHandler() {
+  const FilterFn aktuell = setFilter(g_vorher);
+  if (aktuell != &unhandledFilter) setFilter(aktuell);   // not ours any more: put it back
+  g_vorher = nullptr;
 }
 
 /// Run fn() under an SEH guard: a structured exception is logged, then swallowed so the game keeps running.
@@ -72,6 +97,7 @@ inline void guard(const char* where, void (*fn)()) {
 inline const char* g_hinweis = nullptr;   // siehe oben (hier ohne Wirkung)
 
 inline void installHandler() {}
+inline void uninstallHandler() {}
 
 inline void guard(const char* /*where*/, void (*fn)()) {
   fn();

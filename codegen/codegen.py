@@ -300,6 +300,33 @@ def _emit_camera_start(mission) -> list[str]:
     return z
 
 
+# Beim Entladen der Mission (DLL_PROCESS_DETACH nach FreeLibrary): die KI-Instanz per ki2_ende freigeben und
+# op2ki.dll entladen -- sonst bleibt sie bis zum Spielende geladen und gesperrt (editor#66, op2-ki#55). Aeltere
+# op2ki.dll ohne ki2_ende bleiben geladen (ohne Freigabe der Instanz waere FreeLibrary nicht sicher).
+# Beim Prozessende (reserved != nullptr) nichts tun. op2ki.hpp merkt sich das Modul nicht -- es kommt aus der
+# Adresse von ki2_neu.
+# On mission unload: free the AI instance via ki2_ende and unload op2ki.dll, so it is not kept locked until the game
+# exits. Older op2ki.dll without ki2_ende stay loaded.
+_OP2KI_ENDE = [
+    "// op2-ki beim Entladen der Mission freigeben (editor#66) / release op2-ki when the mission is unloaded",
+    "static void op2kiEnde() {",
+    "    if (!op2ki::h || !op2ki::neu) return;",
+    "    HMODULE m = nullptr;",
+    "    if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,",
+    "                            (LPCSTR)op2ki::neu, &m) || !m) return;",
+    "    typedef void (__cdecl *EndeFn)(void*);",
+    "    EndeFn ende = (EndeFn)GetProcAddress(m, \"ki2_ende\");",
+    "    if (!ende) { op2::log::line(\"op2-ki: op2ki.dll ohne ki2_ende -- bleibt geladen\"); return; }",
+    "    ende(op2ki::h);",
+    "    op2ki::h = nullptr;",
+    "    op2ki::versucht = 0;",
+    "    FreeLibrary(m);",
+    "    op2::log::line(\"op2-ki: beendet, op2ki.dll entladen\");",
+    "}",
+    "",
+]
+
+
 def _op2ki_used(mission) -> bool:
     """Braucht die Mission op2ki.hpp? (op2-ki-Spieler, op2-ki-Befehle oder -Bedingungen in den Triggern)"""
     if _op2ki_player(mission):
@@ -785,12 +812,19 @@ def generate_levelmain(mission: Mission) -> str:
     add("// Trigger-Stubs, armed-Flags).")
     add("ExportSaveLoadData(g_save)")
     add("")
-    add('extern "C" int __stdcall DllMain(void* inst, unsigned long reason, void*) {')
+    op2ki_used = _op2ki_used(mission)
+    if op2ki_used:
+        out.extend(_OP2KI_ENDE)
+    add('extern "C" int __stdcall DllMain(void* inst, unsigned long reason, void* reserved) {')
     add("    if (reason == 1 /* DLL_PROCESS_ATTACH */) {")
     if has_briefing:
         add("        g_briefing_hinst = inst;")
     add('        op2::crash::installHandler();')
     add('        op2::log::setTickSource([] { return TethysGame::Tick(); });')
+    add("    } else if (reason == 0 /* DLL_PROCESS_DETACH */) {")
+    if op2ki_used:
+        add("        if (!reserved) op2kiEnde();   // Mission entladen (FreeLibrary), nicht Prozessende")
+    add("        op2::crash::uninstallHandler();   // vorigen Absturzfilter (OPU/Parfait) zuruecksetzen")
     add("    }")
     add("    return 1;")
     add("}")
