@@ -79,6 +79,19 @@ jobs:
       - name: EXE bauen
         run: python -m PyInstaller op2editor.spec
 
+      # Keine persoenlichen Einstellungen in der ZIP: config.lokal.ini (Vorlage des
+      # lokalen Forgejo-Baus, editor#53) und config.ini gehoeren nicht hinein.
+      # No personal settings in the ZIP: neither config.lokal.ini (template of the
+      # local Forgejo build) nor config.ini.
+      - name: Keine config.ini / config.lokal.ini in der ZIP
+        shell: pwsh
+        run: |
+          foreach ($f in @("config.ini", "config.lokal.ini")) {
+            foreach ($d in @("dist\OP2MissionBuilder", "dist\OP2MissionBuilder\_internal")) {
+              if (Test-Path (Join-Path $d $f)) { Write-Error "$f in $d"; exit 1 }
+            }
+          }
+
       - name: Zip erstellen
         run: |
           $tag = "${{ github.ref_name }}"

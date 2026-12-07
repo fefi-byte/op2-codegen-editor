@@ -1,7 +1,7 @@
 """op2-ki-Befehle: aus den Daten einer Aktion "op2-ki-Befehl" den Befehlstext fuer op2ki::befehl bauen.
 
-Die KI (eigenes Projekt op2-ki, Submodul op2-ki/) versteht Text, "name=wert" je Zeile (siehe op2-ki/EINBINDEN.md und
-kern/src/cpp/befehl.rs). Der Editor haelt die Daten als dict in TriggerAction.op2ki:
+Die KI (eigenes Projekt op2-ki, Submodul op2-ki/) versteht Text, "name=wert" je Zeile (siehe op2-ki/EINBINDEN.md bzw.
+INTEGRATION.md und kern/src/cpp/order.rs). Der Editor haelt die Daten als dict in TriggerAction.op2ki:
 
   spieler   int
   art       "phase" | "angriff" | "verteidigung" | "basis" | "drehbuchAus" | "befehl"

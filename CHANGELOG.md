@@ -7,6 +7,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.15.0-alpha] - 2026-12-07
+
+Resources on new maps (ore and rare ore beacons, magma vents, fumaroles), new
+maps can be computed on the GPU, a tidier New map panel, tile rulers and
+resource icons in the map view, world maps that no longer hang the game at the
+seam, projects inside the game's map folder, and op2-ki v2.0.0 (more bases,
+large and world maps, no frame drops).
+
 ### Added
 - **Map view: resource kind at a glance** (editor#57): mining beacons, rare
   ore beacons, magma vents and fumaroles each get their own small icon in the
@@ -144,6 +152,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
   as the mission's own map (the original stays untouched).
 
 ### Changed
+- **op2-ki v2.0.0**: the bundled AI (submodule and `op2ki.dll`) moves to the
+  op2-ki release v2.0.0: founding planner and ordered bases (`basis=`, the
+  editor's "New base" command), maps up to 1024x512 and world maps with the AI
+  computing across the seam, no AI calls over one frame (16 ms) after the
+  start, English code identifiers. Mission header API, DLL exports and bridge
+  call numbers are unchanged, so existing projects build as before. The full
+  interface description is now also in English (`op2-ki/INTEGRATION.md`).
 - **OP2MappingLib submodule f0fcf35** (oml#25): resources API
   (`place_resources`, `tile_grounds`); maps themselves are unchanged.
 - **New map panel tidied up** (editor#52): size, template and seed stay
