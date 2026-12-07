@@ -7,6 +7,48 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **Copying after a build no longer fails while Outpost 2 is running**
+  (editor#62): on Windows a running Outpost 2 keeps the mission DLL and
+  `op2ki.dll` open, so the second build ended with
+  `[Errno 13] Permission denied` after part of the files had been copied.
+  Now the editor first works out which files really changed (size, then
+  content; timestamps do not count) and copies only those: an unchanged
+  `op2ki.dll`, map or tech file is left alone, even if Outpost 2 holds it.
+  Before copying it checks every target that is going to be replaced; if one
+  is locked, nothing is copied and a message says Outpost 2 is (probably)
+  still running, with a *Retry* button (on Windows the editor checks for
+  `Outpost2.exe` via `tasklist` for the wording). Same handling for the
+  mission DLL, map, `op2ki.dll` and own tech file. New texts in lang.de/en,
+  checks in ui_smoke and tests/test_kopieren.py.
+
+### Changed
+- **CI helper files moved out of `.forgejo`** (editor#59): the helpers that
+  are not Forgejo-specific now live in `werkzeug/ci/` (`beispielmission.py`,
+  `clang-cl.cmake`, `wine-umgebung.sh`, `wine-exe-test.sh`,
+  `wine-icuuc-stub.c`, `wine-mscms-stub.c`); `.forgejo/` keeps only
+  `workflows/`, `forgejo_release.py` and `config.lokal.ini`. Workflows,
+  docs/linux.md (example mission call) and README updated, so the GitHub tree
+  works without `.forgejo`. The UI smoke test skips the `config.lokal.ini`
+  template check when `.forgejo/config.lokal.ini` is missing instead of
+  failing.
+- **Morale is no longer fixed by default** (editor#61): generated missions
+  used to call `TethysGame::ForceMoraleGood(PlayerNum::PlayerAll)` at the end
+  of InitProc, so morale stayed at "good" for every player. Now nothing is
+  forced and morale floats as in a normal OP2 game. New mission setting
+  *Morale at start* (Mission settings): *Off* (default) or Great / Good / OK /
+  Poor / Rotten, which emits the matching `ForceMoraleX(PlayerNum::PlayerAll)`
+  once in InitProc (always for all players: ForceMoraleX with a specific
+  player number is buggy). Saved in the project as `start_morale`; projects
+  from before this change load as *Off*, the old forced morale is not carried
+  over silently. The trigger action *Set morale* is unchanged.
+  op2-ki: AI players still release their own morale at start as before
+  (`FreeMoraleLevel`, now a no-op by default). Bridge call 141 `MoralStabil`
+  reads `TethysGame::UsesMorale()` (multiplayer option) and is not affected.
+  The op2-ki parameter `moralFest` (and the test switch `moralHalten`) keeps
+  the morale the mission set; without *Morale at start* there is no fixed
+  morale any more, so choose *Good* there when using `moralFest`.
+
 ## [0.15.0-alpha] - 2026-12-07
 
 Resources on new maps (ore and rare ore beacons, magma vents, fumaroles), new
@@ -16,6 +58,17 @@ seam, projects inside the game's map folder, and op2-ki v2.0.0 (more bases,
 large and world maps, no frame drops).
 
 ### Added
+- **Players: start point per player** (editor#60): the players dialog gets a
+  *Start point* row: none (as before), one of the map's start points S1..Sn
+  or *📍 on map* (a click within 3 tiles of a start point takes it, otherwise
+  a new start point is added; Esc cancels, the dialog reopens afterwards).
+  Works for AI players too. After the game starts the camera is centred on
+  it (`Player[i].CenterViewOn(XYPos(..))` in InitProc, world maps via the
+  redefined macro). For op2-ki players the start point is the start place for
+  `op2ki::start` (base X/Y only apply without one). The map shows the
+  assignment in the player's colour ("S1 → Player 0"). Stored in the project
+  as `start_x`/`start_y` per player; older projects load without a start
+  point and behave as before.
 - **Map view: resource kind at a glance** (editor#57): mining beacons, rare
   ore beacons, magma vents and fumaroles each get their own small icon in the
   colours of the OML previews (ore nugget yellow, rare ore crystal magenta,

@@ -2178,6 +2178,8 @@ def check_map_beside_dll(win, app) -> None:
     import tempfile
     import app.window_build as wb
     from app.common import CONTENT_ROOT, ROOT
+    import os
+    from app.i18n import tr
 
     expected = CONTENT_ROOT / "base" / "maps"
     if not expected.is_dir():
@@ -2235,6 +2237,85 @@ def check_map_beside_dll(win, app) -> None:
                   and now != saved)
         check("Bauen ohne Kopierfehler", not any(k == "warning" for k, _ in _Box.shown),
               str(_Box.shown))
+
+        # editor#62: gesperrte Ziele (laufendes Outpost 2) und gleiche Dateien.
+        # Sperre simuliert ueber target_locked, Rueckfrage ueber _ask_copy_retry.
+        # Locked targets (running Outpost 2) and identical files.
+        import app.mission_project as mp
+        ki = tmp / "op2ki.dll"
+        ki.write_bytes(b"MZ-op2ki")
+        win._worker = type("W", (), {"op2ki_dll": str(ki)})()
+        win._build_ok(str(dll))
+        pump(app)
+        check("op2ki.dll neben jeder DLL",
+              all((d / "op2ki.dll").read_bytes() == b"MZ-op2ki" for d in (out, opu)))
+        locked_now: set = set()
+        asked: list = []
+        answers: list = []
+        real_locked, real_ask = mp.target_locked, win._ask_copy_retry
+        mp.target_locked = lambda p: Path(p).name in locked_now or real_locked(p)
+
+        def _ask(lst):
+            asked.append([Path(x).name for x in lst])
+            ok = answers.pop(0) if answers else False
+            if ok:
+                locked_now.clear()
+            return ok
+        win._ask_copy_retry = _ask
+        try:
+            # Gleiche op2ki.dll, aber gesperrt: nichts zu kopieren, keine Meldung.
+            # Same op2ki.dll but locked: nothing to copy, no message.
+            locked_now.add("op2ki.dll")
+            _Box.shown.clear()
+            win._build_ok(str(dll))
+            pump(app)
+            check("Gleiche op2ki.dll gesperrt: kein Kopieren, keine Meldung",
+                  not asked and not any(k == "warning" for k, _ in _Box.shown),
+                  f"{asked} {_Box.shown}")
+            # Neue Missions-DLL + geaenderte Karte, Missions-DLL gesperrt:
+            # Meldung, und gar nichts wird kopiert (auch die Karte nicht).
+            # New mission DLL + changed map, DLL locked: message, nothing copied.
+            locked_now.add(win.dll_name)
+            dll.write_bytes(b"MZ-neu")
+            before_map = (opu / win.map_name).read_bytes()
+            i = win.map.tile_index(21, 21)
+            win.map.tiles[i] = win.map.tiles[i] ^ 0x20
+            win._build_ok(str(dll))
+            pump(app)
+            check("Gesperrte Missions-DLL: Meldung mit Erneut versuchen",
+                  len(asked) == 1 and win.dll_name in asked[0], str(asked))
+            check("Gesperrt: kein halbes Kopieren",
+                  (opu / win.dll_name).read_bytes() == b"MZ"
+                  and (out / win.dll_name).read_bytes() == b"MZ"
+                  and (opu / win.map_name).read_bytes() == before_map)
+            check("Gesperrt: Statuszeile nennt die Sperre",
+                  win.statusBar().currentMessage() == tr("window.status_copy_locked"),
+                  win.statusBar().currentMessage())
+            # Erneut versuchen, nachdem Outpost 2 geschlossen ist: alles kopiert.
+            # Retry after closing Outpost 2: everything copied.
+            locked_now.update({win.dll_name, "op2ki.dll"})
+            asked.clear()
+            answers.append(True)
+            win._build_ok(str(dll))
+            pump(app)
+            check("Erneut versuchen kopiert alles",
+                  len(asked) == 1
+                  and all((d / win.dll_name).read_bytes() == b"MZ-neu" for d in (out, opu))
+                  and (opu / win.map_name).read_bytes() == win.map.to_bytes()
+                  and (opu / win.map_name).read_bytes() != before_map, str(asked))
+            check("Kopierfehler-Meldung bleibt aus",
+                  not any(k == "warning" for k, _ in _Box.shown), str(_Box.shown))
+        finally:
+            mp.target_locked, win._ask_copy_retry = real_locked, real_ask
+        # Echte Sperre der Hilfsfunktion: schreibgeschuetzte Datei (nicht als root).
+        # Real check of the helper: read-only file (not as root).
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            ro = tmp / "nur_lesen.dll"
+            ro.write_bytes(b"x")
+            ro.chmod(0o444)
+            check("target_locked erkennt schreibgeschuetzte Datei",
+                  mp.target_locked(ro) and not mp.target_locked(tmp / "fehlt.dll"))
+            ro.chmod(0o644)
     finally:
         (wb.CONTENT_ROOT, wb.QMessageBox, win.output_dir, win.mission_folder,
          win._worker, win._progress) = old
@@ -2694,9 +2775,13 @@ def check_config_template() -> None:
     untouched, missing keys keep their defaults. Runs in a temp folder."""
     import tempfile
     import appconfig
+    # Die Vorlage liegt nur im Forgejo-Stand (.forgejo/), GitHub hat kein
+    # .forgejo (editor#59): fehlt sie, wird die Pruefung uebersprungen.
+    # The template only exists in the Forgejo tree; GitHub has no .forgejo
+    # (editor#59), so the check is skipped when it is missing.
     template = EDITOR_DIR.parent / ".forgejo" / "config.lokal.ini"
-    check("Vorlage .forgejo/config.lokal.ini vorhanden", template.is_file(), str(template))
     if not template.is_file():
+        print("  (config.lokal.ini-Vorlage uebersprungen: kein .forgejo/config.lokal.ini)")
         return
     old_config, old_template = appconfig.CONFIG_PATH, appconfig.TEMPLATE_PATH
     try:
@@ -2748,6 +2833,87 @@ def check_config_template() -> None:
         appconfig.CONFIG_PATH, appconfig.TEMPLATE_PATH = old_config, old_template
 
 
+def check_player_start(win, app) -> None:
+    """Startpunkt je Spieler (editor#60): Auswahl S1..Sn im Spieler-Dialog,
+    "📍 auf Karte" (nahe Startpunkt = diesen nehmen, sonst neuer), Anzeige
+    "S1 → Spieler 0" auf der Karte, Kamera-Code, Projekt-Daten."""
+    from dataclasses import asdict
+    from PySide6.QtWidgets import QGraphicsSimpleTextItem
+    from app.dialogs.players import PlayersDialog
+    from codegen import generate_levelmain
+    from mission_model import PlayerSpec
+    if win.map is None:
+        check("Startpunkt: Karte geladen", False)
+        return
+    old_players = [PlayerSpec(**asdict(p)) for p in win.players]
+    old_spawns = [list(p) for p in win.spawn_points]
+    old_edit = win.__dict__.get("edit_players")
+    w, h = win.map.width, win.map.height
+    try:
+        win.spawn_points = [[5, 5], [w - 6, h - 6]]
+        win.players = [PlayerSpec(), PlayerSpec(is_human=False)]
+        dlg = PlayersDialog(win, win.players, spawn_points=win.spawn_points)
+        check("Startpunkt-Auswahl: keiner + S1..Sn", dlg.start.count() == 3,
+              str([dlg.start.itemText(i) for i in range(dlg.start.count())]))
+        check("Ohne Zuweisung: 'keiner' gewaehlt", dlg.start.currentIndex() == 0)
+        dlg.start.setCurrentIndex(2)
+        check("S2 Spieler 0 zugewiesen",
+              (dlg.players[0].start_x, dlg.players[0].start_y) == (w - 6, h - 6),
+              str(asdict(dlg.players[0])))
+        dlg.plist.setCurrentRow(1)
+        pump(app, 3)
+        check("Anderer Spieler sieht 'auch Spieler 0'", "0" in dlg.start.itemText(2)
+              and dlg.start.itemText(2) != dlg.start.itemText(1), dlg.start.itemText(2))
+        dlg._pick_start()
+        check("📍 auf Karte beendet den Dialog fuer Spieler 1",
+              dlg.result() == PlayersDialog.PICK_START and dlg.pick_player == 1)
+        dlg.deleteLater()
+        win.players = dlg.players
+        calls = []
+        win.edit_players = lambda start_index=0: calls.append(start_index)
+        win._begin_action_pick({"kind": "player_start", "player": 1})
+        win.on_place(6, 4)                      # nahe S1 -> S1
+        pump(app, 5)
+        check("Klick nahe S1 nimmt S1",
+              (win.players[1].start_x, win.players[1].start_y) == (5, 5) and len(win.spawn_points) == 2,
+              str(win.spawn_points))
+        check("Danach oeffnet sich der Spieler-Dialog wieder (Spieler 1)", calls == [1], str(calls))
+        win._begin_action_pick({"kind": "player_start", "player": 1})
+        win.on_place(w // 2, h // 2)            # weit weg -> neuer Startpunkt S3
+        pump(app, 5)
+        check("Klick abseits legt S3 an",
+              win.spawn_points[-1] == [w // 2, h // 2] and len(win.spawn_points) == 3
+              and (win.players[1].start_x, win.players[1].start_y) == (w // 2, h // 2))
+        win._begin_action_pick({"kind": "player_start", "player": 0})
+        win._escape_pressed()
+        pump(app, 5)
+        check("Esc: zurueck zum Dialog, nichts geaendert",
+              calls[-1] == 0 and (win.players[0].start_x, win.players[0].start_y) == (w - 6, h - 6))
+        texts = [i.text() for i in win._spawn_items if isinstance(i, QGraphicsSimpleTextItem)]
+        check("Karte zeigt Zuordnung", "S1" in texts and "S2 → " + tr_player(0) in texts
+              and "S3 → " + tr_player(1) in texts, str(texts))
+        cpp = generate_levelmain(win.build_mission())
+        check("Kamera auf Startpunkt im Missionscode",
+              f"Player[0].CenterViewOn(XYPos({w - 5}, {h - 5}));" in cpp
+              and f"Player[1].CenterViewOn(XYPos({w // 2 + 1}, {h // 2 + 1}));" in cpp)
+        data = win._collect_project_data()
+        check("Startpunkt im Projekt gespeichert",
+              data["players"][1].get("start_x") == w // 2 and data["players"][0].get("start_y") == h - 6)
+    finally:
+        if old_edit is None:
+            win.__dict__.pop("edit_players", None)
+        else:
+            win.edit_players = old_edit
+        win.players = old_players
+        win.spawn_points = old_spawns
+        win._draw_spawn_points()
+
+
+def tr_player(i: int) -> str:
+    from app.i18n import tr
+    return tr("players.map_player", i=i)
+
+
 # --- Ablauf / driver --------------------------------------------------------
 
 def run_checks(win, app) -> None:
@@ -2768,6 +2934,7 @@ def run_checks(win, app) -> None:
     win._mode_set("mission")
     check_mission_layout(win, app)
     check_new_map(win, app)
+    check_player_start(win, app)
     check_new_map_layout(win, app)
     check_new_map_resources(win, app)
     check_resource_marks(win, app)

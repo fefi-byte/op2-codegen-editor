@@ -144,6 +144,7 @@ class _ProjectMixin:
             "campaign": self.campaign,
             "campaign_mission": self.campaign_mission,
             "max_tech_level": self.max_tech_level,
+            "start_morale": self.start_morale,
             "difficulty": asdict(self.diff_setup),
             "variables": [asdict(v) for v in self.variables],
             "map": self.map_name,
@@ -512,6 +513,11 @@ class _ProjectMixin:
         self.campaign = data.get("campaign", "")
         self.campaign_mission = int(data.get("campaign_mission", 1) or 1)
         self.max_tech_level = int(data.get("max_tech_level", 12) or 12)
+        # Fehlt der Schluessel (Projekte vor editor#61), gilt "aus": der
+        # fruehere feste ForceMoraleGood-Zwang wird bewusst NICHT weitergefuehrt.
+        # Missing key (projects before editor#61) means "off": the former
+        # fixed ForceMoraleGood is deliberately NOT carried over.
+        self.start_morale = str(data.get("start_morale", "") or "")
         if "difficulty" in data:
             try:
                 self.diff_setup = DifficultySetup(**data["difficulty"])

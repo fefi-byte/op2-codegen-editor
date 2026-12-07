@@ -99,6 +99,15 @@ class PlayerSpec:
     op2ki_y: int = -1
     op2ki_startbasis: bool = True
     op2ki_parameter: str = ""
+    # Startpunkt des Spielers in Editor-Kacheln (editor#60; -1 = keiner
+    # zugewiesen, dann wie bisher: keine Kamera-Zentrierung, op2-ki-Basis aus
+    # op2ki_x/op2ki_y). Gesetzt: die Kamera steht nach dem Start dort
+    # (Player[i].CenterViewOn), und fuer op2-ki-Spieler ist es der Startplatz.
+    # Player's start point in editor tiles (-1 = none assigned, behaviour as
+    # before). Set: the camera is centred there after the start, and for
+    # op2-ki players it is the start place for op2ki::start.
+    start_x: int = -1
+    start_y: int = -1
 
 
 @dataclass
@@ -766,6 +775,15 @@ class Mission:
     # Maximum researchable tech level (12 = everything; campaigns classically
     # ramp it with the mission number).
     max_tech_level: int = 12
+    # Moral am Start festlegen (editor#61): "" = aus (Standard, OP2-Moral
+    # schwankt frei); sonst great | good | ok | poor | rotten -> InitProc ruft
+    # TethysGame::ForceMoraleX(PlayerNum::PlayerAll) (nur fuer ALLE Spieler,
+    # mit konkreter Spielernummer ist ForceMoraleX buggy).
+    # Fix morale at start (editor#61): "" = off (default, OP2 morale floats
+    # freely); otherwise great | good | ok | poor | rotten -> InitProc calls
+    # TethysGame::ForceMoraleX(PlayerNum::PlayerAll) (all players only,
+    # ForceMoraleX is buggy for a specific player number).
+    start_morale: str = ""
 
     # Handgeschriebener C++-Code auf Datei-Ebene (eigene Helferfunktionen,
     # Konstanten, Includes) -- wird vor den Trigger-Callbacks emittiert und
