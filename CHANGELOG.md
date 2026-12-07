@@ -7,6 +7,24 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **Morale is no longer fixed by default** (editor#61): generated missions
+  used to call `TethysGame::ForceMoraleGood(PlayerNum::PlayerAll)` at the end
+  of InitProc, so morale stayed at "good" for every player. Now nothing is
+  forced and morale floats as in a normal OP2 game. New mission setting
+  *Morale at start* (Mission settings): *Off* (default) or Great / Good / OK /
+  Poor / Rotten, which emits the matching `ForceMoraleX(PlayerNum::PlayerAll)`
+  once in InitProc (always for all players: ForceMoraleX with a specific
+  player number is buggy). Saved in the project as `start_morale`; projects
+  from before this change load as *Off*, the old forced morale is not carried
+  over silently. The trigger action *Set morale* is unchanged.
+  op2-ki: AI players still release their own morale at start as before
+  (`FreeMoraleLevel`, now a no-op by default). Bridge call 141 `MoralStabil`
+  reads `TethysGame::UsesMorale()` (multiplayer option) and is not affected.
+  The op2-ki parameter `moralFest` (and the test switch `moralHalten`) keeps
+  the morale the mission set; without *Morale at start* there is no fixed
+  morale any more, so choose *Good* there when using `moralFest`.
+
 ## [0.15.0-alpha] - 2026-12-07
 
 Resources on new maps (ore and rare ore beacons, magma vents, fumaroles), new

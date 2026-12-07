@@ -119,6 +119,7 @@ class EditorWindow(
         self.campaign: str = ""            # "" | "eden" | "plymouth"
         self.campaign_mission: int = 1
         self.max_tech_level: int = 12
+        self.start_morale: str = ""      # "" = aus | great | good | ok | poor | rotten (editor#61)
         self.diff_setup: DifficultySetup = DifficultySetup()
         self.variables: list[VariableDef] = []
         self.players: list[PlayerSpec] = [PlayerSpec()]

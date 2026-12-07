@@ -12,7 +12,7 @@ class MissionSetupDialog(QDialog):
                  variables: list[VariableDef],
                  briefing: str = "", campaign: str = "",
                  campaign_mission: int = 1, max_tech_level: int = 12,
-                 custom_code: str = ""):
+                 custom_code: str = "", start_morale: str = ""):
         super().__init__(parent)
         self.setWindowTitle(tr("setup.title"))
         self.resize(560, 580)
@@ -65,6 +65,16 @@ class MissionSetupDialog(QDialog):
         self.maxtech_spin.setToolTip(tr("setup.tooltip_max_tech"))
         self.type_combo.currentIndexChanged.connect(self._update_campaign_rows)
         self.tech_edit = QLineEdit(tech_tree)
+        # Moral am Start festlegen (editor#61): Standard aus = OP2-Moral
+        # schwankt; sonst ForceMoraleX fuer alle Spieler im InitProc.
+        # Fix morale at start (editor#61): default off = OP2 morale floats;
+        # otherwise ForceMoraleX for all players in InitProc.
+        self.morale_combo = QComboBox()
+        for key in ("", "great", "good", "ok", "poor", "rotten"):
+            self.morale_combo.addItem(tr(f"setup.morale_{key or 'off'}"), key)
+        mi = self.morale_combo.findData(start_morale or "")
+        self.morale_combo.setCurrentIndex(mi if mi >= 0 else 0)
+        self.morale_combo.setToolTip(tr("setup.tooltip_start_morale"))
         # Briefing: Dialogbox kurz nach Spielstart (leer = kein Briefing).
         # Briefing: dialog box shortly after game start (empty = none).
         self.briefing_edit = QPlainTextEdit(briefing)
@@ -86,6 +96,7 @@ class MissionSetupDialog(QDialog):
         form.addRow(tr("setup.lbl_max_tech"), self.maxtech_spin)
         self._form = form
         form.addRow(tr("setup.lbl_tech_tree"), self.tech_edit)
+        form.addRow(tr("setup.lbl_start_morale"), self.morale_combo)
         form.addRow(tr("setup.lbl_briefing"), self.briefing_edit)
         form.addRow(tr("setup.lbl_custom_code"), self.custom_code_edit)
 
@@ -200,6 +211,10 @@ class MissionSetupDialog(QDialog):
     @property
     def max_tech_level(self) -> int:
         return self.maxtech_spin.value()
+
+    @property
+    def start_morale(self) -> str:
+        return self.morale_combo.currentData() or ""
 
     @property
     def tech_tree(self) -> str:
