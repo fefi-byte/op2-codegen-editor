@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import sys
 import uuid
 from pathlib import Path
 from typing import Any
@@ -283,6 +284,89 @@ def map_copies_beside_dll(folder: Path, map_name: str, game_map: Path | None,
         if d.resolve() != folder.resolve() and (src, d / map_name) not in out:
             out.append((src, d / map_name))
     return out
+
+
+def same_content(src: Path, dst: Path) -> bool:
+    """True, wenn `dst` schon existiert und byteweise gleich `src` ist (erst
+    Groesse, dann Inhalt). Zeitstempel zaehlen nicht: eine frisch gebaute,
+    aber gleiche Datei muss nicht noch einmal kopiert werden.
+
+    True if `dst` exists and equals `src` byte for byte (size first, then
+    content). Timestamps do not count."""
+    import filecmp
+    src, dst = Path(src), Path(dst)
+    try:
+        if not dst.is_file() or src.stat().st_size != dst.stat().st_size:
+            return False
+        return filecmp.cmp(src, dst, shallow=False)
+    except OSError:
+        return False
+
+
+def pending_copies(pairs) -> list[tuple[Path, Path]]:
+    """Aus (Quelle, Ziel)-Paaren die, die wirklich kopiert werden muessen:
+    doppelte Ziele und Ziele mit gleichem Inhalt fallen weg (editor#62).
+
+    The (source, target) pairs that really need copying: duplicate targets
+    and targets with identical content are dropped (editor#62)."""
+    out, seen = [], set()
+    for src, dst in pairs:
+        src, dst = Path(src), Path(dst)
+        key = str(dst.resolve()).lower() if sys.platform == "win32" else str(dst.resolve())
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            if src.resolve() == dst.resolve():
+                continue
+        except OSError:
+            pass
+        if not same_content(src, dst):
+            out.append((src, dst))
+    return out
+
+
+def target_locked(dst: Path) -> bool:
+    """Kann `dst` nicht zum Schreiben geoeffnet werden? Unter Windows haelt ein
+    laufendes Outpost 2 seine Missions-DLL und op2ki.dll offen -- dann
+    scheitert schon das Oeffnen (Permission denied). Geoeffnet wird im
+    Anhaengemodus, der Inhalt bleibt unberuehrt. Fehlt die Datei, ist sie
+    nicht gesperrt.
+
+    Can `dst` not be opened for writing? On Windows a running Outpost 2 keeps
+    its mission DLL and op2ki.dll open, so opening fails (Permission denied).
+    Opened in append mode, the content is untouched. A missing file is not
+    locked."""
+    dst = Path(dst)
+    if not dst.exists():
+        return False
+    try:
+        with open(dst, "ab"):
+            pass
+        return False
+    except OSError:
+        return True
+
+
+def locked_targets(pairs) -> list[Path]:
+    """Ziele aus (Quelle, Ziel)-Paaren, die gerade gesperrt sind.
+    Targets of (source, target) pairs that are locked right now."""
+    return [Path(dst) for _src, dst in pairs if target_locked(dst)]
+
+
+def outpost2_running() -> bool:
+    """Laeuft Outpost2.exe? Nur unter Windows (tasklist); sonst False.
+    Is Outpost2.exe running? Windows only (tasklist); False elsewhere."""
+    if sys.platform != "win32":
+        return False
+    import subprocess
+    try:
+        r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq Outpost2.exe", "/NH"],
+                           capture_output=True, text=True, timeout=5,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return "outpost2.exe" in r.stdout.lower()
+    except Exception:
+        return False
 
 
 def is_mission_folder(path: Path) -> bool:

@@ -7,6 +7,21 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- **Copying after a build no longer fails while Outpost 2 is running**
+  (editor#62): on Windows a running Outpost 2 keeps the mission DLL and
+  `op2ki.dll` open, so the second build ended with
+  `[Errno 13] Permission denied` after part of the files had been copied.
+  Now the editor first works out which files really changed (size, then
+  content; timestamps do not count) and copies only those: an unchanged
+  `op2ki.dll`, map or tech file is left alone, even if Outpost 2 holds it.
+  Before copying it checks every target that is going to be replaced; if one
+  is locked, nothing is copied and a message says Outpost 2 is (probably)
+  still running, with a *Retry* button (on Windows the editor checks for
+  `Outpost2.exe` via `tasklist` for the wording). Same handling for the
+  mission DLL, map, `op2ki.dll` and own tech file. New texts in lang.de/en,
+  checks in ui_smoke and tests/test_kopieren.py.
+
 ### Changed
 - **CI helper files moved out of `.forgejo`** (editor#59): the helpers that
   are not Forgejo-specific now live in `werkzeug/ci/` (`beispielmission.py`,
