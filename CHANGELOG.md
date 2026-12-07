@@ -7,6 +7,14 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.16.0-alpha] - 2026-12-07
+
+A clean end of game: mission DLLs keep the game's own crash filter and restore
+it when they are unloaded, and op2-ki is released and unloaded when the
+mission ends (op2-ki v2.1.0). Copying after a build works while Outpost 2 is
+running, morale is no longer fixed by default (new *Morale at start*
+setting), and the CI helpers no longer depend on `.forgejo`.
+
 ### Fixed
 - **Mission DLLs no longer leave a dangling crash filter behind; op2-ki is
   released when the mission ends** (editor#66, op2-ki#55): `op2_crash.hpp`
@@ -38,6 +46,11 @@ and the project follows [Semantic Versioning](https://semver.org/).
   checks in ui_smoke and tests/test_kopieren.py.
 
 ### Changed
+- **op2-ki v2.1.0** (submodule `op2-ki`): new DLL export `ki2_ende` and
+  header call `op2ki::ende()`, the crash filter fix in the op2-ki example
+  missions, rebuilt `fertig/` DLLs. The AI itself is unchanged from v2.0.0.
+  Release ZIPs ship the new `op2ki.dll`, which generated missions release on
+  unload (see *Fixed*).
 - **CI helper files moved out of `.forgejo`** (editor#59): the helpers that
   are not Forgejo-specific now live in `werkzeug/ci/` (`beispielmission.py`,
   `clang-cl.cmake`, `wine-umgebung.sh`, `wine-exe-test.sh`,
