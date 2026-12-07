@@ -766,6 +766,15 @@ class Mission:
     # Maximum researchable tech level (12 = everything; campaigns classically
     # ramp it with the mission number).
     max_tech_level: int = 12
+    # Moral am Start festlegen (editor#61): "" = aus (Standard, OP2-Moral
+    # schwankt frei); sonst great | good | ok | poor | rotten -> InitProc ruft
+    # TethysGame::ForceMoraleX(PlayerNum::PlayerAll) (nur fuer ALLE Spieler,
+    # mit konkreter Spielernummer ist ForceMoraleX buggy).
+    # Fix morale at start (editor#61): "" = off (default, OP2 morale floats
+    # freely); otherwise great | good | ok | poor | rotten -> InitProc calls
+    # TethysGame::ForceMoraleX(PlayerNum::PlayerAll) (all players only,
+    # ForceMoraleX is buggy for a specific player number).
+    start_morale: str = ""
 
     # Handgeschriebener C++-Code auf Datei-Ebene (eigene Helferfunktionen,
     # Konstanten, Includes) -- wird vor den Trigger-Callbacks emittiert und

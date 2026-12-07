@@ -254,6 +254,14 @@ def _build_codegen_context(mission: Mission) -> dict:
 
 
 
+# Missions-Einstellung start_morale -> TethysGame-Funktion (editor#61).
+# Mission setting start_morale -> TethysGame function (editor#61).
+START_MORALE_FUNCS = {
+    "great": "ForceMoraleGreat", "good": "ForceMoraleGood", "ok": "ForceMoraleOK",
+    "poor": "ForceMoralePoor", "rotten": "ForceMoraleRotten",
+}
+
+
 def _op2ki_player(mission) -> list:
     """(Index, PlayerSpec) aller KI-Spieler, die die op2-ki steuert.
 
@@ -672,8 +680,15 @@ def generate_levelmain(mission: Mission) -> str:
     for line in _emit_op2ki_start(mission):
         add(line)
 
+    # Moral: standardmaessig NICHT erzwungen (editor#61) -- nur wenn die
+    # Missions-Einstellung "Moral am Start festlegen" gewaehlt ist.
+    # Morale: NOT forced by default (editor#61) -- only when the mission
+    # setting "Fix morale at start" is chosen.
+    morale_fn = START_MORALE_FUNCS.get(getattr(mission, "start_morale", "") or "")
+    if morale_fn:
+        add("")
+        add(f"    TethysGame::{morale_fn}(PlayerNum::PlayerAll);")
     add("")
-    add("    TethysGame::ForceMoraleGood(PlayerNum::PlayerAll);")
     add('    op2::log::line("InitProc: done");')
     add("}")
     add("")

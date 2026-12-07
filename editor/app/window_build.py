@@ -111,6 +111,7 @@ class _BuildMixin:
             campaign_mission=self.campaign_mission,
             max_tech_level=self.max_tech_level,
             custom_code=self.custom_code,
+            start_morale=self.start_morale,
         )
         if dlg.exec() == QDialog.Accepted:
             self.mission_name = dlg.mission_name
@@ -119,6 +120,7 @@ class _BuildMixin:
             self.campaign = dlg.campaign
             self.campaign_mission = dlg.campaign_mission
             self.max_tech_level = dlg.max_tech_level
+            self.start_morale = dlg.start_morale
             if self.campaign:
                 # Engine-Namensschema: e## (Eden) / p## (Plymouth) -- der
                 # DLL-Name entscheidet, zu welcher Kampagne die Mission
@@ -251,6 +253,7 @@ class _BuildMixin:
             campaign=self.campaign,
             campaign_mission=self.campaign_mission,
             max_tech_level=self.max_tech_level,
+            start_morale=self.start_morale,
             victories=list(self.victories), defeats=list(self.defeats),
             difficulty=DifficultySetup(
                 hard=self.diff_setup.hard,
