@@ -196,5 +196,7 @@ def test_crash_header_chains_and_copies_match():
     assert "return g_vorher ? g_vorher(exceptionPointers) : 0;" in tpl
     assert "op2::crash::uninstallHandler();" in (templates / "mission.cpp.template").read_text(encoding="utf-8")
     for d in ("Rebellen", "Editor_Mission", "Demo_Showcase"):
+        if d != "Demo_Showcase" and not (root / "missions" / d).is_dir():
+            continue   # GitHub-Zweig ohne Rebellen/Editor_Mission / GitHub branch without them
         assert (root / "missions" / d / "op2_crash.hpp").read_text(encoding="utf-8") == tpl, d
         assert "op2::crash::uninstallHandler();" in (root / "missions" / d / "mission.cpp").read_text(encoding="utf-8")
