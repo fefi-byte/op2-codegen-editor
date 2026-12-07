@@ -42,6 +42,8 @@ Beim **Bauen** kopiert der Editor die zwei Header in den Missionsordner; die Mis
 liegt `op2ki.dll` neben der Missions-DLL. Weitergeben musst du beide DLLs; ohne `op2ki.dll` läuft die Mission, der
 KI-Spieler tut dann aber nichts (Meldung im Spiel). Die KI schreibt jede Entscheidung mit Grund nach
 `OPU\logs\<Mission>-KI.jsonl`.
+Wird die Mission entladen (Missionsende), gibt sie die KI frei (`ki2_ende`) und entlädt `op2ki.dll`, damit die
+Datei nicht bis zum Spielende gesperrt bleibt; eine ältere `op2ki.dll` ohne `ki2_ende` bleibt geladen.
 
 ## Befehle aus Triggern (Drehbuch, Angriff, Verteidigung, neue Basis)
 
@@ -89,6 +91,8 @@ Tick *Controlled by op2-ki* for an AI player in the players dialog (role, base p
 *Test in OP2*) `op2ki.dll` is copied next to the mission DLL. Ship both DLLs. To build the DLL yourself install Rust,
 add the `i686-pc-windows-msvc` target and set `[build] op2ki_selbst_bauen = true`. `[paths] op2ki_path` overrides the
 submodule with your own checkout.
+When the mission is unloaded it releases the AI (`ki2_ende`) and unloads `op2ki.dll`, so the file is not locked
+until the game exits; an older `op2ki.dll` without `ki2_ende` stays loaded.
 
 The action **op2-ki command** gives orders during the game: script *phases* (build list with optional map spots,
 research, vehicles; while a script is active the AI builds nothing on its own, *basic supply* keeps the colony alive),

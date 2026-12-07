@@ -8,6 +8,21 @@ and the project follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- **Mission DLLs no longer leave a dangling crash filter behind; op2-ki is
+  released when the mission ends** (editor#66, op2-ki#55): `op2_crash.hpp`
+  replaced the process-wide unhandled-exception filter of OPU/Parfait at
+  DLL load and never restored it. After the mission was unloaded the filter
+  pointed into the unloaded DLL, so a crash while quitting jumped into nowhere
+  (Outpost2.exe could hang with the Parfait crash handler), and while the
+  mission was loaded its filter swallowed crashes past Parfait. Now the
+  previous filter is remembered: the mission logs the crash and hands it on
+  (`EXCEPTION_CONTINUE_SEARCH`), and `DLL_PROCESS_DETACH` restores it
+  (`op2::crash::uninstallHandler()`). Missions with an op2-ki player also call
+  the new op2-ki export `ki2_ende` when the mission DLL is unloaded
+  (`FreeLibrary`, not at process exit) and then unload `op2ki.dll`, so it is no
+  longer locked until the game exits; an older `op2ki.dll` without `ki2_ende`
+  stays loaded as before. Template, code generator and the header copies of
+  the example missions updated; checks in tests/test_op2ki.py.
 - **Copying after a build no longer fails while Outpost 2 is running**
   (editor#62): on Windows a running Outpost 2 keeps the mission DLL and
   `op2ki.dll` open, so the second build ended with
