@@ -70,7 +70,7 @@ jobs:
 
       - name: Beispielmission bauen (clang-cl)
         run: |
-          python .forgejo/beispielmission.py "$PWD/beispielmission"
+          python werkzeug/ci/beispielmission.py "$PWD/beispielmission"
           mkdir -p artefakt
           cp beispielmission/build/*.dll beispielmission/mission.cpp artefakt/
           sha256sum artefakt/*.dll

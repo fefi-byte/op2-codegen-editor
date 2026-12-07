@@ -144,6 +144,15 @@ and the project follows [Semantic Versioning](https://semver.org/).
   as the mission's own map (the original stays untouched).
 
 ### Changed
+- **CI helper files moved out of `.forgejo`** (editor#59): the helpers that
+  are not Forgejo-specific now live in `werkzeug/ci/` (`beispielmission.py`,
+  `clang-cl.cmake`, `wine-umgebung.sh`, `wine-exe-test.sh`,
+  `wine-icuuc-stub.c`, `wine-mscms-stub.c`); `.forgejo/` keeps only
+  `workflows/`, `forgejo_release.py` and `config.lokal.ini`. Workflows,
+  docs/linux.md (example mission call) and README updated, so the GitHub tree
+  works without `.forgejo`. The UI smoke test skips the `config.lokal.ini`
+  template check when `.forgejo/config.lokal.ini` is missing instead of
+  failing.
 - **OP2MappingLib submodule f0fcf35** (oml#25): resources API
   (`place_resources`, `tile_grounds`); maps themselves are unchanged.
 - **New map panel tidied up** (editor#52): size, template and seed stay

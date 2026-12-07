@@ -170,7 +170,7 @@ Add that line to the start script. Then *Build → DLL* in the editor works as o
 **Example without the editor** (builds the demo mission like the CI does):
 
 ```sh
-XWIN_DIR=~/xwin .venv/bin/python .forgejo/beispielmission.py /tmp/example
+XWIN_DIR=~/xwin .venv/bin/python werkzeug/ci/beispielmission.py /tmp/example
 # -> [ok] DLL: /tmp/example/build/cCIBeispiel.dll  (109056 Bytes)
 ```
 
@@ -419,7 +419,7 @@ Die Zeile ins Startskript aufnehmen. Dann geht *Build → DLL* im Editor wie unt
 **Beispiel ohne Editor** (baut die Demo-Mission wie die CI):
 
 ```sh
-XWIN_DIR=~/xwin .venv/bin/python .forgejo/beispielmission.py /tmp/beispiel
+XWIN_DIR=~/xwin .venv/bin/python werkzeug/ci/beispielmission.py /tmp/beispiel
 # -> [ok] DLL: /tmp/beispiel/build/cCIBeispiel.dll  (109056 Bytes)
 ```
 

@@ -100,7 +100,7 @@ An optional `[build] platform_toolset = v143` (VS2022) or `v145` (VS2026) overri
 
 `config.ini` is git-ignored.
 
-Local Forgejo builds (`lokal-main` and other `windows-exe` runs) ship `config.lokal.ini` next to the EXE (template in `.forgejo/config.lokal.ini`, the maintainer's local settings). If there is no `config.ini` at start, the editor copies it to `config.ini`; an existing `config.ini` is never replaced, and keys the template lacks keep their normal defaults. GitHub releases do not contain it.
+If a `config.lokal.ini` lies next to the EXE and there is no `config.ini` at start, the editor copies it to `config.ini`; an existing `config.ini` is never replaced, and keys the template lacks keep their normal defaults. Only the maintainer's local builds ship such a template (with their own paths); GitHub releases do not contain it.
 
 ### Start the editor
 

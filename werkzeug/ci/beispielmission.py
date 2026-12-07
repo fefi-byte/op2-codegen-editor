@@ -4,7 +4,7 @@ Weg wie im Editor: Demo-Mission -> generate_levelmain -> Missionsordner
 (mission_project.write_mission_folder, mit Briefing) -> build.build_folder
 (unter Linux clang-cl + xwin). Aufruf:
 
-    python .forgejo/beispielmission.py <zielordner>
+    python werkzeug/ci/beispielmission.py <zielordner>
 
 Builds an example mission headlessly (for Forgejo Actions), the same way the
 editor does: demo mission -> generated mission.cpp -> mission folder -> DLL.
@@ -14,7 +14,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "codegen"))
 sys.path.insert(0, str(ROOT / "editor"))
 
