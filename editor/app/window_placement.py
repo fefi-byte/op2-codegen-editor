@@ -400,6 +400,30 @@ class _PlacementMixin:
         if self._action_pick and self._action_pick.get("kind") == "lava_paint":
             self._lava_stamp(tx, ty, add=True)
             return
+        # Startpunkt eines Spielers (editor#60): nahe an einem Startpunkt der
+        # Karte (<= 3 Kacheln) -> diesen nehmen, sonst neuen Startpunkt anlegen.
+        # Player start point: near a map start (<= 3 tiles) -> take it,
+        # otherwise add a new start point.
+        if self._action_pick and self._action_pick["kind"] == "player_start":
+            if self.map is None or not (0 <= tx < self.map.width and 0 <= ty < self.map.height):
+                return
+            i = int(self._action_pick.get("player", 0))
+            spawns = getattr(self, "spawn_points", None)
+            if spawns is None:
+                spawns = self.spawn_points = []
+            near = [(max(abs(x - tx), abs(y - ty)), (x, y)) for x, y in (p[:2] for p in spawns)]
+            near = [n for n in near if n[0] <= 3]
+            if near:
+                sx, sy = min(near)[1]
+            else:
+                sx, sy = tx, ty
+                spawns.append([sx, sy])
+            if 0 <= i < len(self.players):
+                self.players[i].start_x, self.players[i].start_y = int(sx), int(sy)
+            self._draw_spawn_points()
+            self.statusBar().showMessage(tr("window.status_player_start_set", i=i, x=sx, y=sy))
+            self._end_action_pick()
+            return
         # Sieg-/Niederlage-Bedingung: Punkt per Klick setzen (point-Kind).
         # Victory/defeat condition: set the point via click (point kind).
         if self._action_pick and self._action_pick["kind"] == "cond_field" \

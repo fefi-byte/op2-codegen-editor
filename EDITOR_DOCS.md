@@ -254,6 +254,7 @@ Toolbar → **Players**.
 | Colony | Eden or Plymouth |
 | Type | Human or AI |
 | Tech level | 0 – 12 (12 = all techs pre-granted) |
+| Start point | None (as before), one of the map's start points S1..Sn or **📍 on map**: the click takes a start point within 3 tiles, otherwise a new one is added; Esc cancels and the dialog reopens. After the game starts the player's camera is there (`Player[i].CenterViewOn` in InitProc, world maps too). For op2-ki players it is the AI's start place (instead of base X/Y). The map shows the assignment in the player's colour, e.g. "S1 → Player 0". |
 | Set starting resources | Enables the initResources flag |
 | Set colonists explicitly | Workers / Scientists / Kids |
 | Set resources explicitly | Common Ore / Rare Ore / Food (expression fields) |

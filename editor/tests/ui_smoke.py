@@ -2748,6 +2748,87 @@ def check_config_template() -> None:
         appconfig.CONFIG_PATH, appconfig.TEMPLATE_PATH = old_config, old_template
 
 
+def check_player_start(win, app) -> None:
+    """Startpunkt je Spieler (editor#60): Auswahl S1..Sn im Spieler-Dialog,
+    "📍 auf Karte" (nahe Startpunkt = diesen nehmen, sonst neuer), Anzeige
+    "S1 → Spieler 0" auf der Karte, Kamera-Code, Projekt-Daten."""
+    from dataclasses import asdict
+    from PySide6.QtWidgets import QGraphicsSimpleTextItem
+    from app.dialogs.players import PlayersDialog
+    from codegen import generate_levelmain
+    from mission_model import PlayerSpec
+    if win.map is None:
+        check("Startpunkt: Karte geladen", False)
+        return
+    old_players = [PlayerSpec(**asdict(p)) for p in win.players]
+    old_spawns = [list(p) for p in win.spawn_points]
+    old_edit = win.__dict__.get("edit_players")
+    w, h = win.map.width, win.map.height
+    try:
+        win.spawn_points = [[5, 5], [w - 6, h - 6]]
+        win.players = [PlayerSpec(), PlayerSpec(is_human=False)]
+        dlg = PlayersDialog(win, win.players, spawn_points=win.spawn_points)
+        check("Startpunkt-Auswahl: keiner + S1..Sn", dlg.start.count() == 3,
+              str([dlg.start.itemText(i) for i in range(dlg.start.count())]))
+        check("Ohne Zuweisung: 'keiner' gewaehlt", dlg.start.currentIndex() == 0)
+        dlg.start.setCurrentIndex(2)
+        check("S2 Spieler 0 zugewiesen",
+              (dlg.players[0].start_x, dlg.players[0].start_y) == (w - 6, h - 6),
+              str(asdict(dlg.players[0])))
+        dlg.plist.setCurrentRow(1)
+        pump(app, 3)
+        check("Anderer Spieler sieht 'auch Spieler 0'", "0" in dlg.start.itemText(2)
+              and dlg.start.itemText(2) != dlg.start.itemText(1), dlg.start.itemText(2))
+        dlg._pick_start()
+        check("📍 auf Karte beendet den Dialog fuer Spieler 1",
+              dlg.result() == PlayersDialog.PICK_START and dlg.pick_player == 1)
+        dlg.deleteLater()
+        win.players = dlg.players
+        calls = []
+        win.edit_players = lambda start_index=0: calls.append(start_index)
+        win._begin_action_pick({"kind": "player_start", "player": 1})
+        win.on_place(6, 4)                      # nahe S1 -> S1
+        pump(app, 5)
+        check("Klick nahe S1 nimmt S1",
+              (win.players[1].start_x, win.players[1].start_y) == (5, 5) and len(win.spawn_points) == 2,
+              str(win.spawn_points))
+        check("Danach oeffnet sich der Spieler-Dialog wieder (Spieler 1)", calls == [1], str(calls))
+        win._begin_action_pick({"kind": "player_start", "player": 1})
+        win.on_place(w // 2, h // 2)            # weit weg -> neuer Startpunkt S3
+        pump(app, 5)
+        check("Klick abseits legt S3 an",
+              win.spawn_points[-1] == [w // 2, h // 2] and len(win.spawn_points) == 3
+              and (win.players[1].start_x, win.players[1].start_y) == (w // 2, h // 2))
+        win._begin_action_pick({"kind": "player_start", "player": 0})
+        win._escape_pressed()
+        pump(app, 5)
+        check("Esc: zurueck zum Dialog, nichts geaendert",
+              calls[-1] == 0 and (win.players[0].start_x, win.players[0].start_y) == (w - 6, h - 6))
+        texts = [i.text() for i in win._spawn_items if isinstance(i, QGraphicsSimpleTextItem)]
+        check("Karte zeigt Zuordnung", "S1" in texts and "S2 → " + tr_player(0) in texts
+              and "S3 → " + tr_player(1) in texts, str(texts))
+        cpp = generate_levelmain(win.build_mission())
+        check("Kamera auf Startpunkt im Missionscode",
+              f"Player[0].CenterViewOn(XYPos({w - 5}, {h - 5}));" in cpp
+              and f"Player[1].CenterViewOn(XYPos({w // 2 + 1}, {h // 2 + 1}));" in cpp)
+        data = win._collect_project_data()
+        check("Startpunkt im Projekt gespeichert",
+              data["players"][1].get("start_x") == w // 2 and data["players"][0].get("start_y") == h - 6)
+    finally:
+        if old_edit is None:
+            win.__dict__.pop("edit_players", None)
+        else:
+            win.edit_players = old_edit
+        win.players = old_players
+        win.spawn_points = old_spawns
+        win._draw_spawn_points()
+
+
+def tr_player(i: int) -> str:
+    from app.i18n import tr
+    return tr("players.map_player", i=i)
+
+
 # --- Ablauf / driver --------------------------------------------------------
 
 def run_checks(win, app) -> None:
@@ -2768,6 +2849,7 @@ def run_checks(win, app) -> None:
     win._mode_set("mission")
     check_mission_layout(win, app)
     check_new_map(win, app)
+    check_player_start(win, app)
     check_new_map_layout(win, app)
     check_new_map_resources(win, app)
     check_resource_marks(win, app)
