@@ -48,7 +48,9 @@ setting), and the CI helpers no longer depend on `.forgejo`.
 ### Changed
 - **op2-ki v2.1.0** (submodule `op2-ki`): new DLL export `ki2_ende` and
   header call `op2ki::ende()`, the crash filter fix in the op2-ki example
-  missions, rebuilt `fertig/` DLLs. The AI itself is unchanged from v2.0.0.
+  missions, rebuilt `fertig/` DLLs, and fewer calls across the bridge
+  (`Tick()`/`IsEden(p)` once per AI call, the base layout plan reads its tiles
+  once per plan; ideas from bufke) with the same decisions as v2.0.0.
   Release ZIPs ship the new `op2ki.dll`, which generated missions release on
   unload (see *Fixed*).
 - **CI helper files moved out of `.forgejo`** (editor#59): the helpers that
