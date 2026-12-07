@@ -218,19 +218,48 @@ class _NewMapMixin:
             self.view.zoom_fit()
 
     def _draw_spawn_points(self):
-        """Startpunkte als Ringe auf der Karte markieren."""
+        """Startpunkte als Ringe auf der Karte markieren. Ist ein Startpunkt
+        Spielern zugewiesen (editor#60), traegt er deren Farbe und Namen
+        ("S1 → Spieler 0"); zugewiesene Punkte ohne Startpunkt der Karte
+        bekommen einen eigenen Ring.
+
+        Mark start points as rings; assigned ones carry the player's colour
+        and name, assigned points without a map start get their own ring."""
+        for old in getattr(self, "_spawn_items", None) or []:
+            try:
+                if old.scene() is self.scene:
+                    self.scene.removeItem(old)
+            except RuntimeError:
+                pass                       # mit der Szene geloescht / already gone
         self._spawn_items = []
-        for i, (x, y) in enumerate(getattr(self, "spawn_points", []), start=1):
-            r = 3 * SCENE_TILE
+        owners: dict = {}
+        for i, p in enumerate(getattr(self, "players", []) or []):
+            sx, sy = getattr(p, "start_x", -1), getattr(p, "start_y", -1)
+            if sx is not None and sy is not None and sx >= 0 and sy >= 0:
+                owners.setdefault((int(sx), int(sy)), []).append(i)
+        r = 3 * SCENE_TILE
+        points = [(f"S{n}", int(p[0]), int(p[1]))
+                  for n, p in enumerate(getattr(self, "spawn_points", []), start=1)]
+        known = {(x, y) for _n, x, y in points}
+        points += [("", x, y) for (x, y) in owners if (x, y) not in known]
+        for name, x, y in points:
+            who = owners.get((x, y), [])
+            color = PLAYER_COLORS[who[0] % len(PLAYER_COLORS)] if who else QColor(255, 255, 255)
             ring = QGraphicsEllipseItem(x * SCENE_TILE - r, y * SCENE_TILE - r, 2 * r, 2 * r)
-            ring.setPen(QPen(QColor(255, 255, 255), 3))
+            ring.setPen(QPen(color, 3))
             ring.setZValue(1150)
             self.scene.addItem(ring)
-            label = QGraphicsSimpleTextItem(f"S{i}")
-            label.setBrush(QBrush(QColor(255, 255, 255)))
+            text = name
+            if who:
+                players = ", ".join(tr("players.map_player", i=i) for i in who)
+                text = f"{name} → {players}" if name else players
+            label = QGraphicsSimpleTextItem(text)
+            label.setBrush(QBrush(color))
             label.setPos(x * SCENE_TILE + 4, y * SCENE_TILE - r)
             label.setFlag(QGraphicsItem.ItemIgnoresTransformations, True)
             label.setZValue(1151)
+            if who:
+                ring.setToolTip(text)
             self.scene.addItem(label)
             self._spawn_items += [ring, label]
 

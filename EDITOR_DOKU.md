@@ -254,6 +254,7 @@ Toolbar → **Spieler**.
 | Kolonie | Eden oder Plymouth |
 | Typ | Mensch oder KI |
 | Tech-Level | 0 – 12 (12 = alle Technologien automatisch verfügbar) |
+| Startpunkt | Keiner (wie bisher), einer der Startpunkte S1..Sn der Karte oder **📍 auf Karte**: der Klick nimmt einen Startpunkt in bis zu 3 Kacheln Nähe, sonst entsteht ein neuer; Esc bricht ab, danach öffnet sich der Dialog wieder. Nach dem Spielstart steht die Kamera des Spielers dort (`Player[i].CenterViewOn` im InitProc, auch auf Weltkarten). Bei op2-ki-Spielern ist er der Startplatz der KI (statt Basis X/Y). Die Karte zeigt die Zuordnung in Spielerfarbe, z. B. „S1 → Spieler 0“. |
 | Startressourcen setzen | Aktiviert das initResources-Flag |
 | Kolonisten explizit setzen | Arbeiter / Wissenschaftler / Kinder |
 | Ressourcen explizit setzen | Common Ore / Rare Ore / Nahrung (Ausdrucksfelder) |

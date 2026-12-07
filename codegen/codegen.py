@@ -270,6 +270,36 @@ def _op2ki_player(mission) -> list:
             if getattr(p, "op2ki", False) and not p.is_human]
 
 
+def player_start(p):
+    """Zugewiesener Startpunkt (x, y) eines Spielers in Editor-Kacheln oder None
+    (editor#60).
+
+    Assigned start point (x, y) of a player in editor tiles, or None."""
+    x, y = getattr(p, "start_x", -1), getattr(p, "start_y", -1)
+    if x is None or y is None or int(x) < 0 or int(y) < 0:
+        return None
+    return int(x), int(y)
+
+
+def _emit_camera_start(mission) -> list[str]:
+    """InitProc-Zeilen: Kamera jedes Spielers auf seinen Startpunkt zentrieren.
+    CenterViewOn wirkt nur beim lokalen Spieler, daher fuer alle Spieler mit
+    Startpunkt (auch KI) -- schadet nicht. Koordinaten ueber XYPos, damit
+    Weltkarten (umdefinierte Makros) stimmen.
+
+    InitProc lines: centre each player's camera on its start point.
+    CenterViewOn only affects the local player, so emit it for every player
+    with a start point (AI too). XYPos keeps world maps right."""
+    z = []
+    for idx, p in enumerate(mission.players or []):
+        s = player_start(p)
+        if s is not None:
+            z.append(f"    Player[{idx}].CenterViewOn({_xypos(*s)});")
+    if z:
+        z = ["", "    // --- Kamera auf den Startpunkt (editor#60) / camera on the start point ---"] + z
+    return z
+
+
 def _op2ki_used(mission) -> bool:
     """Braucht die Mission op2ki.hpp? (op2-ki-Spieler, op2-ki-Befehle oder -Bedingungen in den Triggern)"""
     if _op2ki_player(mission):
@@ -325,6 +355,10 @@ def _emit_op2ki_start(mission) -> list[str]:
     for idx, p in player_:
         x = int(getattr(p, "op2ki_x", -1))
         y = int(getattr(p, "op2ki_y", -1))
+        # Zugewiesener Startpunkt ist der Startplatz der KI (editor#60).
+        # An assigned start point is the AI's start place.
+        if player_start(p) is not None:
+            x, y = player_start(p)
         xe = str(x) if x >= 0 else "w / 2"
         ye = str(y) if y >= 0 else "h / 2"
         base = "true" if getattr(p, "op2ki_startbasis", True) else "false"
@@ -678,6 +712,8 @@ def generate_levelmain(mission: Mission) -> str:
             add(f"    {ctx['trigger_helpers_list'][i]}();")
 
     for line in _emit_op2ki_start(mission):
+        add(line)
+    for line in _emit_camera_start(mission):
         add(line)
 
     # Moral: standardmaessig NICHT erzwungen (editor#61) -- nur wenn die

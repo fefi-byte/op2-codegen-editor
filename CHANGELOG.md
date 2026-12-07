@@ -43,6 +43,17 @@ seam, projects inside the game's map folder, and op2-ki v2.0.0 (more bases,
 large and world maps, no frame drops).
 
 ### Added
+- **Players: start point per player** (editor#60): the players dialog gets a
+  *Start point* row: none (as before), one of the map's start points S1..Sn
+  or *📍 on map* (a click within 3 tiles of a start point takes it, otherwise
+  a new start point is added; Esc cancels, the dialog reopens afterwards).
+  Works for AI players too. After the game starts the camera is centred on
+  it (`Player[i].CenterViewOn(XYPos(..))` in InitProc, world maps via the
+  redefined macro). For op2-ki players the start point is the start place for
+  `op2ki::start` (base X/Y only apply without one). The map shows the
+  assignment in the player's colour ("S1 → Player 0"). Stored in the project
+  as `start_x`/`start_y` per player; older projects load without a start
+  point and behave as before.
 - **Map view: resource kind at a glance** (editor#57): mining beacons, rare
   ore beacons, magma vents and fumaroles each get their own small icon in the
   colours of the OML previews (ore nugget yellow, rare ore crystal magenta,

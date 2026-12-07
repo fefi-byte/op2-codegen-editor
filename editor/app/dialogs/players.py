@@ -3,12 +3,23 @@ from ..common import *
 
 
 class PlayersDialog(QDialog):
-    """Spieler verwalten: Kolonie, Mensch/KI, Tech-Level, Kolonisten, Forschungen.
+    """Spieler verwalten: Kolonie, Mensch/KI, Tech-Level, Kolonisten, Forschungen,
+    Startpunkt (editor#60).
 
-    EN: Manage players: colony, human/AI, tech level, colonists, researches.
+    EN: Manage players: colony, human/AI, tech level, colonists, researches,
+    start point.
+
+    `spawn_points`: Startpunkte S1..Sn der Karte ([x, y] in Editor-Kacheln).
+    "📍 auf Karte" beendet den Dialog mit PICK_START; `pick_player` nennt dann
+    den Spieler, dessen Startpunkt auf der Karte gesetzt werden soll.
+    EN: map start points; "pick on map" ends the dialog with PICK_START.
     """
-    def __init__(self, parent, players, diff_setup=None):
+    PICK_START = 2
+
+    def __init__(self, parent, players, diff_setup=None, spawn_points=None, start_index=0):
         super().__init__(parent)
+        self.spawn_points = [tuple(int(v) for v in p[:2]) for p in (spawn_points or [])]
+        self.pick_player = -1
         self.setWindowTitle(tr("players.title"))
         self.resize(640, 480)
         self.players = [PlayerSpec(**asdict(p)) for p in players] or [PlayerSpec()]
@@ -42,6 +53,16 @@ class PlayersDialog(QDialog):
         self.rare = ExprEdit(diff_values=self._diff_values)
         self.rare.setPlaceholderText("z.B. 1000 oder ceil(1000 * diff / 10)")
         self.food = ExprEdit(diff_values=self._diff_values)
+        # Startpunkt (editor#60): einer der Startpunkte der Karte oder ein eigener.
+        # EN: start point: one of the map's start points or an own one.
+        self.start = QComboBox()
+        self.start.setToolTip(tr("players.start_tip"))
+        start_pick = QPushButton(tr("players.start_pick"))
+        start_pick.setToolTip(tr("players.start_pick_tip"))
+        start_pick.clicked.connect(self._pick_start)
+        self.start_pick = start_pick
+        start_row = QWidget(); sr = QHBoxLayout(start_row); sr.setContentsMargins(0, 0, 0, 0)
+        sr.addWidget(self.start, 1); sr.addWidget(start_pick)
         # op2-ki (eigenes Projekt): nur fuer KI-Spieler, nur wenn config.ini sie kennt
         # EN: op2-ki (separate project): AI players only, only when config.ini knows it
         self._op2ki_present = appconfig.op2ki_files() is not None
@@ -77,6 +98,7 @@ class PlayersDialog(QDialog):
         form.addRow(tr("players.colony"), self.colony)
         form.addRow(tr("players.type"), self.ptype)
         form.addRow(tr("players.tech_level"), self.tech)
+        form.addRow(tr("players.start"), start_row)
         form.addRow(self.init_res)
         form.addRow(self.set_pop)
         form.addRow(tr("players.workers"), self.workers)
@@ -97,7 +119,7 @@ class PlayersDialog(QDialog):
 
         # bei jeder Aenderung in den aktuellen Spieler schreiben
         # EN: on every change, write into the current player
-        for w in (self.colony, self.ptype, self.op2ki_rolle):
+        for w in (self.colony, self.ptype, self.op2ki_rolle, self.start):
             w.currentIndexChanged.connect(self._store_current)
         for w in (self.op2ki_x, self.op2ki_y):
             w.valueChanged.connect(self._store_current)
@@ -120,11 +142,58 @@ class PlayersDialog(QDialog):
 
         self.plist.currentRowChanged.connect(self._on_select)
         self._refresh_list()
-        self.plist.setCurrentRow(0)
+        first = max(0, min(int(start_index or 0), len(self.players) - 1))
+        self._idx = first
+        self.plist.setCurrentRow(first)
         # setCurrentRow(0) is a no-op if Qt already auto-selected row 0 while
         # refreshing the list, so currentRowChanged never fires -- load
         # explicitly to make sure the form always reflects player 0.
-        self._load(0)
+        self._load(first)
+
+    def _fill_start(self, p):
+        """Auswahl des Startpunkts fuer Spieler `p` fuellen: keiner, S1..Sn
+        (mit Hinweis, welcher andere Spieler ihn schon hat) und ggf. ein
+        eigener Punkt, der zu keinem Startpunkt der Karte passt.
+
+        EN: fill the start point choice: none, S1..Sn (noting which other
+        player already has it) and an own point matching no map start."""
+        own = None
+        if getattr(p, "start_x", -1) >= 0 and getattr(p, "start_y", -1) >= 0:
+            own = (int(p.start_x), int(p.start_y))
+        self.start.blockSignals(True)
+        self.start.clear()
+        self.start.addItem(tr("players.start_none"), "")
+        for n, (x, y) in enumerate(self.spawn_points, start=1):
+            text = tr("players.start_spawn", n=n, x=x, y=y)
+            others = [str(i) for i, q in enumerate(self.players)
+                      if q is not p and (getattr(q, "start_x", -1), getattr(q, "start_y", -1)) == (x, y)]
+            if others:
+                text += "  " + tr("players.start_used", players=", ".join(others))
+            self.start.addItem(text, f"{x},{y}")
+        if own is not None and own not in self.spawn_points:
+            self.start.addItem(tr("players.start_own", x=own[0], y=own[1]), f"{own[0]},{own[1]}")
+        idx = self.start.findData(f"{own[0]},{own[1]}") if own is not None else 0
+        self.start.setCurrentIndex(max(0, idx))
+        self.start.blockSignals(False)
+
+    def _start_value(self):
+        """Gewaehlter Startpunkt (x, y) oder None. EN: chosen start point or None."""
+        s = self.start.currentData() or ""
+        if "," not in s:
+            return None
+        x, y = s.split(",", 1)
+        return int(x), int(y)
+
+    def _pick_start(self):
+        """Startpunkt auf der Karte setzen: Dialog schliessen, das Fenster
+        uebernimmt die Spieler, laesst einen Punkt anklicken und oeffnet den
+        Dialog danach wieder.
+
+        EN: set the start point on the map: close the dialog; the window takes
+        the players, lets you click a point and reopens the dialog."""
+        self._store_current()
+        self.pick_player = self._idx
+        self.done(self.PICK_START)
 
     def _label(self, i, p):
         return tr("players.list_label",
@@ -154,6 +223,7 @@ class PlayersDialog(QDialog):
         self.colony.setCurrentText("Eden" if p.colony == Colony.Eden else "Plymouth")
         self.ptype.setCurrentIndex(0 if p.is_human else 1)
         self.tech.setValue(p.tech_level)
+        self._fill_start(p)
         self.init_res.setChecked(p.init_resources)
         self.set_pop.setChecked(p.workers is not None or p.scientists is not None or p.kids is not None)
         self.workers.setValue(p.workers or 0)
@@ -180,6 +250,7 @@ class PlayersDialog(QDialog):
         # Forschungen werden separat (Hinzufügen/Entfernen) verwaltet -> uebernehmen.
         # EN: researches are managed separately (add/remove) -> carry them over.
         researches = list(self.players[self._idx].researches)
+        start = self._start_value()
         p = PlayerSpec(
             colony=Colony.Eden if self.colony.currentText() == "Eden" else Colony.Plymouth,
             is_human=(self.ptype.currentIndex() == 0),
@@ -198,6 +269,8 @@ class PlayersDialog(QDialog):
             op2ki_y=self.op2ki_y.value(),
             op2ki_startbasis=self.op2ki_startbasis.isChecked(),
             op2ki_parameter=self.op2ki_parameter.toPlainText(),
+            start_x=int(start[0]) if start else -1,
+            start_y=int(start[1]) if start else -1,
         )
         self.players[self._idx] = p
         self._op2ki_release()
@@ -214,8 +287,14 @@ class PlayersDialog(QDialog):
         ai = self.ptype.currentIndex() == 1
         self.op2ki.setEnabled(ai and (self._op2ki_present or self.op2ki.isChecked()))
         on_ = ai and self.op2ki.isChecked()
-        for w in (self.op2ki_rolle, self.op2ki_x, self.op2ki_y, self.op2ki_startbasis, self.op2ki_parameter):
+        for w in (self.op2ki_rolle, self.op2ki_startbasis, self.op2ki_parameter):
             w.setEnabled(on_)
+        # Mit Startpunkt ist er der Startplatz der KI; X/Y gelten dann nicht.
+        # EN: with a start point it is the AI's start place; X/Y do not apply.
+        has_start = self._start_value() is not None
+        for w in (self.op2ki_x, self.op2ki_y):
+            w.setEnabled(on_ and not has_start)
+            w.setToolTip(tr("players.op2ki_basis_start") if has_start else "")
 
     def _on_tech_level_changed(self):
         if self._loading or not (0 <= self._idx < len(self.players)):

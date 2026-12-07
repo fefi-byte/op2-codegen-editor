@@ -456,6 +456,7 @@ class _MapPickMixin:
             "assignToGroup": tr("window.pick_assign_group"),
             "recordTube": tr("window.pick_record_tube"),
             "recordWall": tr("window.pick_record_wall"),
+            "player_start": tr("window.pick_player_start", i=request.get("player", 0)),
             "cond_field": {
                 "point": tr("window.pick_cond_point"),
                 "rect": tr("window.pick_cond_rect"),
@@ -479,6 +480,11 @@ class _MapPickMixin:
 
     def _end_action_pick(self, reopen=True):
         was_cond = self._action_pick is not None and self._action_pick.get("kind") == "cond_field"
+        # Startpunkt eines Spielers (editor#60): danach den Spieler-Dialog
+        # wieder oeffnen. / Player start point: reopen the players dialog.
+        start_player = (self._action_pick.get("player", 0)
+                        if self._action_pick is not None
+                        and self._action_pick.get("kind") == "player_start" else None)
         # Andere Herkunft (Trigger-Ausloeser, Positions-Liste, Wenn-Bedingung):
         # die eigene Auffrisch-Funktion statt des Sieg/Niederlage-Panels.
         # Other origins bring their own refresh callback.
@@ -494,7 +500,9 @@ class _MapPickMixin:
         if self._rect_pick_group is None and self._rect_pick_item is not None:
             self.scene.removeItem(self._rect_pick_item)
             self._rect_pick_item = None
-        if reopen:
+        if reopen and start_player is not None:
+            QTimer.singleShot(0, lambda: self.edit_players(start_index=start_player))
+        elif reopen:
             if was_cond and callable(after):
                 after()
             elif was_cond:

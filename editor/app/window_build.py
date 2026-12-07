@@ -151,14 +151,23 @@ class _BuildMixin:
             self.statusBar().showMessage(
                 tr("window.status_custom_actions", n=len(self.custom_actions)))
 
-    def edit_players(self):
-        dlg = PlayersDialog(self, self.players, diff_setup=self.diff_setup)
-        if dlg.exec() == QDialog.Accepted:
+    def edit_players(self, start_index: int = 0):
+        dlg = PlayersDialog(self, self.players, diff_setup=self.diff_setup,
+                            spawn_points=getattr(self, "spawn_points", []),
+                            start_index=start_index)
+        result = dlg.exec()
+        if result in (QDialog.Accepted, PlayersDialog.PICK_START):
             self.players = dlg.players
             self._refresh_player_range()
             self._objects_new_draw()      # Eden/Plymouth-Grafik nachziehen
+            self._draw_spawn_points()     # Zuordnung S1 -> Spieler (editor#60)
             self._refresh_overview()
             self.statusBar().showMessage(tr("window.status_players_configured", n=len(self.players)))
+        if result == PlayersDialog.PICK_START and self.map is not None:
+            # Startpunkt auf der Karte anklicken; danach oeffnet sich der
+            # Dialog wieder (auch nach Esc). / Click the start point on the
+            # map; the dialog reopens afterwards (also after Esc).
+            self._begin_action_pick({"kind": "player_start", "player": dlg.pick_player})
 
     def edit_triggers(self):
         """Trigger links bearbeiten (auch Rueckkehr nach einem Karten-Pick)."""
