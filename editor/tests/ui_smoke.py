@@ -2178,6 +2178,8 @@ def check_map_beside_dll(win, app) -> None:
     import tempfile
     import app.window_build as wb
     from app.common import CONTENT_ROOT, ROOT
+    import os
+    from app.i18n import tr
 
     expected = CONTENT_ROOT / "base" / "maps"
     if not expected.is_dir():
@@ -2235,6 +2237,85 @@ def check_map_beside_dll(win, app) -> None:
                   and now != saved)
         check("Bauen ohne Kopierfehler", not any(k == "warning" for k, _ in _Box.shown),
               str(_Box.shown))
+
+        # editor#62: gesperrte Ziele (laufendes Outpost 2) und gleiche Dateien.
+        # Sperre simuliert ueber target_locked, Rueckfrage ueber _ask_copy_retry.
+        # Locked targets (running Outpost 2) and identical files.
+        import app.mission_project as mp
+        ki = tmp / "op2ki.dll"
+        ki.write_bytes(b"MZ-op2ki")
+        win._worker = type("W", (), {"op2ki_dll": str(ki)})()
+        win._build_ok(str(dll))
+        pump(app)
+        check("op2ki.dll neben jeder DLL",
+              all((d / "op2ki.dll").read_bytes() == b"MZ-op2ki" for d in (out, opu)))
+        locked_now: set = set()
+        asked: list = []
+        answers: list = []
+        real_locked, real_ask = mp.target_locked, win._ask_copy_retry
+        mp.target_locked = lambda p: Path(p).name in locked_now or real_locked(p)
+
+        def _ask(lst):
+            asked.append([Path(x).name for x in lst])
+            ok = answers.pop(0) if answers else False
+            if ok:
+                locked_now.clear()
+            return ok
+        win._ask_copy_retry = _ask
+        try:
+            # Gleiche op2ki.dll, aber gesperrt: nichts zu kopieren, keine Meldung.
+            # Same op2ki.dll but locked: nothing to copy, no message.
+            locked_now.add("op2ki.dll")
+            _Box.shown.clear()
+            win._build_ok(str(dll))
+            pump(app)
+            check("Gleiche op2ki.dll gesperrt: kein Kopieren, keine Meldung",
+                  not asked and not any(k == "warning" for k, _ in _Box.shown),
+                  f"{asked} {_Box.shown}")
+            # Neue Missions-DLL + geaenderte Karte, Missions-DLL gesperrt:
+            # Meldung, und gar nichts wird kopiert (auch die Karte nicht).
+            # New mission DLL + changed map, DLL locked: message, nothing copied.
+            locked_now.add(win.dll_name)
+            dll.write_bytes(b"MZ-neu")
+            before_map = (opu / win.map_name).read_bytes()
+            i = win.map.tile_index(21, 21)
+            win.map.tiles[i] = win.map.tiles[i] ^ 0x20
+            win._build_ok(str(dll))
+            pump(app)
+            check("Gesperrte Missions-DLL: Meldung mit Erneut versuchen",
+                  len(asked) == 1 and win.dll_name in asked[0], str(asked))
+            check("Gesperrt: kein halbes Kopieren",
+                  (opu / win.dll_name).read_bytes() == b"MZ"
+                  and (out / win.dll_name).read_bytes() == b"MZ"
+                  and (opu / win.map_name).read_bytes() == before_map)
+            check("Gesperrt: Statuszeile nennt die Sperre",
+                  win.statusBar().currentMessage() == tr("window.status_copy_locked"),
+                  win.statusBar().currentMessage())
+            # Erneut versuchen, nachdem Outpost 2 geschlossen ist: alles kopiert.
+            # Retry after closing Outpost 2: everything copied.
+            locked_now.update({win.dll_name, "op2ki.dll"})
+            asked.clear()
+            answers.append(True)
+            win._build_ok(str(dll))
+            pump(app)
+            check("Erneut versuchen kopiert alles",
+                  len(asked) == 1
+                  and all((d / win.dll_name).read_bytes() == b"MZ-neu" for d in (out, opu))
+                  and (opu / win.map_name).read_bytes() == win.map.to_bytes()
+                  and (opu / win.map_name).read_bytes() != before_map, str(asked))
+            check("Kopierfehler-Meldung bleibt aus",
+                  not any(k == "warning" for k, _ in _Box.shown), str(_Box.shown))
+        finally:
+            mp.target_locked, win._ask_copy_retry = real_locked, real_ask
+        # Echte Sperre der Hilfsfunktion: schreibgeschuetzte Datei (nicht als root).
+        # Real check of the helper: read-only file (not as root).
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            ro = tmp / "nur_lesen.dll"
+            ro.write_bytes(b"x")
+            ro.chmod(0o444)
+            check("target_locked erkennt schreibgeschuetzte Datei",
+                  mp.target_locked(ro) and not mp.target_locked(tmp / "fehlt.dll"))
+            ro.chmod(0o644)
     finally:
         (wb.CONTENT_ROOT, wb.QMessageBox, win.output_dir, win.mission_folder,
          win._worker, win._progress) = old

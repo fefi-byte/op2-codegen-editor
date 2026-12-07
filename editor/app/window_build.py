@@ -378,43 +378,13 @@ class _BuildMixin:
             if t not in targets:
                 targets.append(t)
         try:
-            for t in targets:
-                t.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(dll, t)
-            # Karte neben die DLL (editor#31): das Spiel sucht sie zuerst im
-            # Ordner der DLL. Eine bearbeitete, noch ungespeicherte Karte
-            # kommt vorher ins Projekt, sonst liefe die Mission mit der alten.
-            # The map next to the DLL: the game looks beside the DLL first.
-            # An edited, unsaved map goes into the project first.
-            folder = Path(self.mission_folder)
-            edited = self.terrain_map_bytes()
-            if edited is not None and self.map_name:
-                (folder / self.map_name).write_bytes(edited)
-            game_map = self.res._index.get((self.map_name or "").lower())
-            for src, t in mission_project.map_copies_beside_dll(
-                    folder, self.map_name, game_map, [t.parent for t in targets]):
-                shutil.copy2(src, t)
-            # op2-ki (eigenes Projekt): ihre DLL neben die Mission, sonst
-            # bleiben die KI-Spieler im Spiel ohne Steuerung.
-            # op2-ki (separate project): its DLL next to the mission,
-            # otherwise the AI players have no control in the game.
-            op2ki_dll = getattr(self._worker, "op2ki_dll", None)
-            if op2ki_dll:
-                for t in targets:
-                    shutil.copy2(op2ki_dll, t.parent / "op2ki.dll")
-            # Eigene Tech-Datei der Mission (Forschungsbaum-Editor) neben die
-            # DLL, damit das Spiel den TechtreeName dort findet. Originale aus
-            # OPU/base/techs bleiben, wo sie sind.
-            # The mission's own tech file next to the DLL; originals stay put.
-            tech = self._techtree_file()
-            if tech is not None and tech.parent.resolve() != TECHS_DIR.resolve():
-                for t in targets:
-                    if tech.parent.resolve() != t.parent.resolve():
-                        shutil.copy2(tech, t.parent / tech.name)
+            pairs = self._build_copy_pairs(dll, targets)
         except Exception as e:
             QMessageBox.warning(self, tr("window.copy_failed_title"),
-                                tr("window.copy_failed_text", target=t, e=e))
+                                tr("window.copy_failed_text", target=targets[0], e=e))
             self.statusBar().showMessage(tr("window.status_copy_failed", e=e))
+            return
+        if not self._copy_build_files(pairs):
             return
         dests = "\n".join(str(t) for t in targets)
         self.statusBar().showMessage(tr("window.status_build_ok", target=targets[0]))
@@ -432,6 +402,95 @@ class _BuildMixin:
                 self._launch_op2()
         else:
             QMessageBox.information(self, tr("window.build_success_title"), text)
+
+    def _build_copy_pairs(self, dll, targets) -> list:
+        """Alle (Quelle, Ziel)-Paare nach dem Bauen: Missions-DLL, Karte,
+        op2ki.dll und eigene Tech-Datei neben jede DLL-Kopie. Schreibt eine
+        bearbeitete, noch ungespeicherte Karte vorher ins Projekt.
+
+        All (source, target) pairs after a build: mission DLL, map, op2ki.dll
+        and own tech file next to every DLL copy. An edited, unsaved map goes
+        into the project first."""
+        pairs = []
+        for t in targets:
+            t.parent.mkdir(parents=True, exist_ok=True)
+            pairs.append((Path(dll), t))
+        # Karte neben die DLL (editor#31): das Spiel sucht sie zuerst im
+        # Ordner der DLL. Eine bearbeitete, noch ungespeicherte Karte
+        # kommt vorher ins Projekt, sonst liefe die Mission mit der alten.
+        # The map next to the DLL: the game looks beside the DLL first.
+        # An edited, unsaved map goes into the project first.
+        folder = Path(self.mission_folder)
+        edited = self.terrain_map_bytes()
+        if edited is not None and self.map_name:
+            (folder / self.map_name).write_bytes(edited)
+        game_map = self.res._index.get((self.map_name or "").lower())
+        pairs += mission_project.map_copies_beside_dll(
+            folder, self.map_name, game_map, [t.parent for t in targets])
+        # op2-ki (eigenes Projekt): ihre DLL neben die Mission, sonst
+        # bleiben die KI-Spieler im Spiel ohne Steuerung.
+        # op2-ki (separate project): its DLL next to the mission,
+        # otherwise the AI players have no control in the game.
+        op2ki_dll = getattr(self._worker, "op2ki_dll", None)
+        if op2ki_dll:
+            pairs += [(Path(op2ki_dll), t.parent / "op2ki.dll") for t in targets]
+        # Eigene Tech-Datei der Mission (Forschungsbaum-Editor) neben die
+        # DLL, damit das Spiel den TechtreeName dort findet. Originale aus
+        # OPU/base/techs bleiben, wo sie sind.
+        # The mission's own tech file next to the DLL; originals stay put.
+        tech = self._techtree_file()
+        if tech is not None and tech.parent.resolve() != TECHS_DIR.resolve():
+            for t in targets:
+                if tech.parent.resolve() != t.parent.resolve():
+                    pairs.append((tech, t.parent / tech.name))
+        return pairs
+
+    def _copy_build_files(self, pairs) -> bool:
+        """Kopiert nur, was sich geaendert hat, und erst, wenn kein Ziel
+        gesperrt ist (editor#62): ein laufendes Outpost 2 haelt Missions-DLL
+        und op2ki.dll offen, unter Windows scheitert dann das Kopieren mit
+        "Permission denied". Dann kommt eine Meldung mit "Erneut versuchen"
+        statt eines halb kopierten Stands. False = abgebrochen/gescheitert.
+
+        Copies only what changed, and only once no target is locked
+        (editor#62): a running Outpost 2 keeps the mission DLL and op2ki.dll
+        open. Then a message with "Retry" instead of a half-copied state.
+        False = cancelled/failed."""
+        while True:
+            todo = mission_project.pending_copies(pairs)
+            locked = mission_project.locked_targets(todo)
+            if not locked:
+                try:
+                    for src, t in todo:
+                        shutil.copy2(src, t)
+                    return True
+                except PermissionError as e:
+                    # Zwischen Pruefen und Kopieren gesperrt worden.
+                    # Got locked between check and copy.
+                    locked = [Path(e.filename or t)]
+                except Exception as e:
+                    QMessageBox.warning(self, tr("window.copy_failed_title"),
+                                        tr("window.copy_failed_text", target=t, e=e))
+                    self.statusBar().showMessage(tr("window.status_copy_failed", e=e))
+                    return False
+            if not self._ask_copy_retry(locked):
+                self.statusBar().showMessage(tr("window.status_copy_locked"))
+                return False
+
+    def _ask_copy_retry(self, locked) -> bool:
+        """Meldung fuer gesperrte Zieldateien; True = erneut versuchen.
+        Message for locked target files; True = retry."""
+        files = "\n".join(str(p) for p in locked[:8])
+        key = ("window.copy_locked_text_running" if mission_project.outpost2_running()
+               else "window.copy_locked_text")
+        box = QMessageBox(QMessageBox.Warning, tr("window.copy_locked_title"),
+                          tr(key, files=files), parent=self)
+        retry = box.addButton(tr("window.copy_locked_retry"), QMessageBox.AcceptRole)
+        cancel = box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(retry)
+        box.setEscapeButton(cancel)
+        box.exec()
+        return box.clickedButton() is retry
 
     def _build_err(self, msg):
         self._after_build_start = False
