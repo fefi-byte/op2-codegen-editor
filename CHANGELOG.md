@@ -7,6 +7,25 @@ and the project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **CI helper files moved out of `.forgejo`** (editor#59): the helpers that
+  are not Forgejo-specific now live in `werkzeug/ci/` (`beispielmission.py`,
+  `clang-cl.cmake`, `wine-umgebung.sh`, `wine-exe-test.sh`,
+  `wine-icuuc-stub.c`, `wine-mscms-stub.c`); `.forgejo/` keeps only
+  `workflows/`, `forgejo_release.py` and `config.lokal.ini`. Workflows,
+  docs/linux.md (example mission call) and README updated, so the GitHub tree
+  works without `.forgejo`. The UI smoke test skips the `config.lokal.ini`
+  template check when `.forgejo/config.lokal.ini` is missing instead of
+  failing.
+
+## [0.15.0-alpha] - 2026-12-07
+
+Resources on new maps (ore and rare ore beacons, magma vents, fumaroles), new
+maps can be computed on the GPU, a tidier New map panel, tile rulers and
+resource icons in the map view, world maps that no longer hang the game at the
+seam, projects inside the game's map folder, and op2-ki v2.0.0 (more bases,
+large and world maps, no frame drops).
+
 ### Added
 - **Players: start point per player** (editor#60): the players dialog gets a
   *Start point* row: none (as before), one of the map's start points S1..Sn
@@ -155,6 +174,13 @@ and the project follows [Semantic Versioning](https://semver.org/).
   as the mission's own map (the original stays untouched).
 
 ### Changed
+- **op2-ki v2.0.0**: the bundled AI (submodule and `op2ki.dll`) moves to the
+  op2-ki release v2.0.0: founding planner and ordered bases (`basis=`, the
+  editor's "New base" command), maps up to 1024x512 and world maps with the AI
+  computing across the seam, no AI calls over one frame (16 ms) after the
+  start, English code identifiers. Mission header API, DLL exports and bridge
+  call numbers are unchanged, so existing projects build as before. The full
+  interface description is now also in English (`op2-ki/INTEGRATION.md`).
 - **OP2MappingLib submodule f0fcf35** (oml#25): resources API
   (`place_resources`, `tile_grounds`); maps themselves are unchanged.
 - **New map panel tidied up** (editor#52): size, template and seed stay

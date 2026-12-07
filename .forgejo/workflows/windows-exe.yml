@@ -9,7 +9,7 @@
 #    (GitHub: MSVC x64), mit GPU-Teil (-DOP2MAPLIB_GPU=ON, Vulkan-Header
 #    aus libvulkan-dev im CT), C++-Tests unter Wine
 #  - Windows-Python 3.11 + PySide6/numpy/Pillow/PyInstaller im eigenen
-#    Wine-Prefix (~/ci-cache-editor/wine, .forgejo/wine-umgebung.sh)
+#    Wine-Prefix (~/ci-cache-editor/wine, werkzeug/ci/wine-umgebung.sh)
 #  - ZIP + SHA256SUMS, Starttest der EXE unter Wine (Xvfb)
 #  - config.lokal.ini (.forgejo/config.lokal.ini, Einstellungen des Nutzers)
 #    neben der EXE: daraus legt der Editor beim ersten Start die config.ini an;
@@ -104,7 +104,7 @@ jobs:
           echo "ZIP=dist/OP2MissionBuilder_$name.zip" >> "$GITHUB_ENV"
 
       - name: Wine-Umgebung (Cache)
-        run: bash .forgejo/wine-umgebung.sh
+        run: bash werkzeug/ci/wine-umgebung.sh
 
       # Gleiche Architektur wie die GitHub-ZIP (x64, 64-bit-Python); Pfad
       # bin/Release/ wie bei MSVC, den erwartet op2editor.spec.
@@ -124,7 +124,7 @@ jobs:
           ln -s /usr/include/vulkan /usr/include/vk_video "$vk/"
           test -f "$vk/vulkan/vulkan.h"
           nice cmake -S OP2MappingLib -B build-op2maplib -G "Ninja Multi-Config" \
-            -DCMAKE_TOOLCHAIN_FILE="$PWD/.forgejo/clang-cl.cmake" -DOML_ARCH=x64 \
+            -DCMAKE_TOOLCHAIN_FILE="$PWD/werkzeug/ci/clang-cl.cmake" -DOML_ARCH=x64 \
             -DOP2MAPLIB_GPU=ON -DOP2MAPLIB_VULKAN_INCLUDE="$vk"
           nice cmake --build build-op2maplib --config Release
           dll=build-op2maplib/bin/Release/op2maplib.dll
@@ -186,13 +186,13 @@ jobs:
           cmp "$probe/config.lokal.ini" .forgejo/config.lokal.ini
           test ! -e "$probe/config.ini"
           MUSTER="Choose the Outpost 2 folder" \
-            bash .forgejo/wine-exe-test.sh "$probe/OP2MissionBuilder.exe" "$PWD/exe-start-vorlage.xwd"
+            bash werkzeug/ci/wine-exe-test.sh "$probe/OP2MissionBuilder.exe" "$PWD/exe-start-vorlage.xwd"
           cmp "$probe/config.ini" .forgejo/config.lokal.ini
           echo "config.ini beim ersten Start aus config.lokal.ini angelegt"
           if [ -d "$HOME/Outpost 2" ]; then
             printf '[paths]\ngame_path = Z:%s\n' "$(echo "$HOME/Outpost 2" | tr / '\\')" > "$probe/config.ini"
             cp "$probe/config.ini" eigene-config.ini
-            bash .forgejo/wine-exe-test.sh "$probe/OP2MissionBuilder.exe" "$PWD/exe-start.xwd"
+            bash werkzeug/ci/wine-exe-test.sh "$probe/OP2MissionBuilder.exe" "$PWD/exe-start.xwd"
             # Der Editor darf Schluessel ergaenzen, aber nicht die Vorlage einsetzen.
             # The editor may add keys but must not put the template in place.
             grep -qF "$(sed -n 2p eigene-config.ini)" "$probe/config.ini"

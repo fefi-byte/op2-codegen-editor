@@ -3,7 +3,7 @@
 # $FRIST Sekunden das Hauptfenster des Editors und laeuft er 15 s spaeter
 # noch ohne Python-Fehler, gilt der Test als bestanden.
 # Bildschirmfoto als xwd nach $2 (optional). Erwartet WINE/WINEPREFIX aus
-# .forgejo/wine-umgebung.sh.
+# werkzeug/ci/wine-umgebung.sh.
 #
 # Smoke test of the built EXE under Wine (own Xvfb): passes when an editor
 # main window shows up within $FRIST seconds. Optional xwd screenshot to $2.

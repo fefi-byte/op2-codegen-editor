@@ -1,6 +1,6 @@
 # Englische Code-Bezeichner (editor#6)
 
-Der englische Stand der Python-Quellen (`editor/`, `codegen/`, `mapview/`, `tests/`, `.forgejo/*.py`, `op2editor*.py/.spec`)
+Der englische Stand der Python-Quellen (`editor/`, `codegen/`, `mapview/`, `tests/`, `.forgejo/*.py` (seit editor#59 teils in `werkzeug/ci/*.py`), `op2editor*.py/.spec`)
 ist vollständig aus dem deutschen Stand (main a7c29fb) erzeugt. Von Hand ist nichts geändert, außer was in `nachlauf.tsv` steht
 (das Werkzeug wendet es selbst an). Vorbild: op2-ki#6.
 

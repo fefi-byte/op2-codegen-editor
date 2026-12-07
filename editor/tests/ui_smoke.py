@@ -2694,9 +2694,13 @@ def check_config_template() -> None:
     untouched, missing keys keep their defaults. Runs in a temp folder."""
     import tempfile
     import appconfig
+    # Die Vorlage liegt nur im Forgejo-Stand (.forgejo/), GitHub hat kein
+    # .forgejo (editor#59): fehlt sie, wird die Pruefung uebersprungen.
+    # The template only exists in the Forgejo tree; GitHub has no .forgejo
+    # (editor#59), so the check is skipped when it is missing.
     template = EDITOR_DIR.parent / ".forgejo" / "config.lokal.ini"
-    check("Vorlage .forgejo/config.lokal.ini vorhanden", template.is_file(), str(template))
     if not template.is_file():
+        print("  (config.lokal.ini-Vorlage uebersprungen: kein .forgejo/config.lokal.ini)")
         return
     old_config, old_template = appconfig.CONFIG_PATH, appconfig.TEMPLATE_PATH
     try:
